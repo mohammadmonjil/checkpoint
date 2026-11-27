@@ -570,80 +570,83 @@
 
   ;; If the target marker is already present, appending a message
 ;; cannot change the channel prefix preceding that marker.
-(defthm channel-before-target-marker-of-snoc-when-marker-present
-  (implies
-   (marker-for-sid-in-channel-p
-    target-sid
-    channel)
-
-   (equal
-    (channel-before-target-marker
-     target-sid
-     (snoc channel msg))
-
-    (channel-before-target-marker
-     target-sid
-     channel))))
-
-
-(defthm normal-msgs-before-target-marker-of-snoc-when-marker-present
-  (implies
-   (marker-for-sid-in-channel-p
-    target-sid
-    channel)
-
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
+(local
+  (defthm channel-before-target-marker-of-snoc-when-marker-present
+    (implies
+     (marker-for-sid-in-channel-p
       target-sid
-      (snoc channel msg)))
+      channel)
+  
+     (equal
+      (channel-before-target-marker
+       target-sid
+       (snoc channel msg))
+  
+      (channel-before-target-marker
+       target-sid
+       channel)))))
 
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
+
+(local
+  (defthm normal-msgs-before-target-marker-of-snoc-when-marker-present
+    (implies
+     (marker-for-sid-in-channel-p
       target-sid
-      channel)))))
+      channel)
+  
+     (equal
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        (snoc channel msg)))
+  
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        channel))))))
 
 
-(defthm
-  normal-msgs-before-target-marker-of-send-compute-message
-
-  (implies
-   (and
-    (not
-     (equal i k))
-
-    (marker-for-sid-in-channel-p
-     target-sid
-     (channel-state
-      j
-      i
-      channels)))
-
-   (equal
-
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
-      target-sid
-      (channel-state
-       j
-       i
-       (send-compute-message
-        local-state
-        k
-        nbrs
-        channels))))
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
-      target-sid
-      (channel-state
-       j
-       i
-       channels)))))
-
-  :hints
-  (("Goal"
-    :cases
-    ((equal j k)))))
+(local
+  (defthm
+    normal-msgs-before-target-marker-of-send-compute-message
+  
+    (implies
+     (and
+      (not
+       (equal i k))
+  
+      (marker-for-sid-in-channel-p
+       target-sid
+       (channel-state
+        j
+        i
+        channels)))
+  
+     (equal
+  
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        (channel-state
+         j
+         i
+         (send-compute-message
+          local-state
+          k
+          nbrs
+          channels))))
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        (channel-state
+         j
+         i
+         channels)))))
+  
+    :hints
+    (("Goal"
+      :cases
+      ((equal j k))))))
 
 
 
@@ -671,70 +674,72 @@
     target-sid
     channel)))
 
-(defthm
-  normal-projection-of-channel-before-target-marker-after-send-when-absent
+(local
+  (defthm
+    normal-projection-of-channel-before-target-marker-after-send-when-absent
+  
+    (implies
+     (and
+      (equal
+       (ttype input)
+       :normal)
+  
+      (not
+       (marker-for-sid-in-channel-p
+        target-sid
+        (channel-state
+         j
+         i
+         channels))))
+  
+     (equal
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        (channel-state
+         j
+         i
+         (send-compute-message
+          local-state
+          (pid input)
+          nbrs
+          channels))))
+  
+      (project-channel-msgs-to-spec
+       (channel-state
+        j
+        i
+        (send-compute-message
+         local-state
+         (pid input)
+         nbrs
+         channels)))))
+  
+    :hints
+    (("Goal"
+      :cases
+      ((equal j (pid input)))))))
 
-  (implies
-   (and
-    (equal
-     (ttype input)
-     :normal)
-
-    (not
-     (marker-for-sid-in-channel-p
-      target-sid
-      (channel-state
-       j
-       i
-       channels))))
-
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
-      target-sid
-      (channel-state
-       j
-       i
-       (send-compute-message
-        local-state
-        (pid input)
-        nbrs
-        channels))))
-
-    (project-channel-msgs-to-spec
-     (channel-state
-      j
-      i
-      (send-compute-message
-       local-state
-       (pid input)
-       nbrs
-       channels)))))
-
-  :hints
-  (("Goal"
-    :cases
-    ((equal j (pid input))))))
 
 
-
-(defthm
-  project-channel-before-target-marker-when-marker-not-present
-
-  (implies
-   (not
-    (marker-for-sid-in-channel-p
-     target-sid
-     channel))
-
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
-      target-sid
-      channel))
-
-    (project-channel-msgs-to-spec
-     channel))))
+(local
+  (defthm
+    project-channel-before-target-marker-when-marker-not-present
+  
+    (implies
+     (not
+      (marker-for-sid-in-channel-p
+       target-sid
+       channel))
+  
+     (equal
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        channel))
+  
+      (project-channel-msgs-to-spec
+       channel)))))
 
 
 ;; If two executions agree on K's local state and outgoing
@@ -794,107 +799,110 @@
 
 ;; Appending a normal message appends that message to the
 ;; normal-message projection.
-(defthm project-channel-msgs-to-spec-of-snoc-normal
-  (implies
-   (equal (msg-type msg) :normal)
-   (equal
-    (project-channel-msgs-to-spec
-     (snoc channel msg))
-    (snoc
-     (project-channel-msgs-to-spec channel)
-     msg)))
-  :hints
-  (("Goal"
-    :induct (snoc channel msg))))
+(local
+  (defthm project-channel-msgs-to-spec-of-snoc-normal
+    (implies
+     (equal (msg-type msg) :normal)
+     (equal
+      (project-channel-msgs-to-spec
+       (snoc channel msg))
+      (snoc
+       (project-channel-msgs-to-spec channel)
+       msg)))
+    :hints
+    (("Goal"
+      :induct (snoc channel msg)))))
 
 
 ;; Appending a protocol message does not change the
 ;; normal-message projection.
-(defthm project-channel-msgs-to-spec-of-snoc-non-normal
-  (implies
-   (not (equal (msg-type msg) :normal))
-   (equal
-    (project-channel-msgs-to-spec
-     (snoc channel msg))
-    (project-channel-msgs-to-spec channel)))
-  :hints
-  (("Goal"
-    :induct (snoc channel msg))))
+(local
+  (defthm project-channel-msgs-to-spec-of-snoc-non-normal
+    (implies
+     (not (equal (msg-type msg) :normal))
+     (equal
+      (project-channel-msgs-to-spec
+       (snoc channel msg))
+      (project-channel-msgs-to-spec channel)))
+    :hints
+    (("Goal"
+      :induct (snoc channel msg)))))
 
 
-(defthm
-  project-channel-msgs-to-spec-of-matching-send-compute-message-same-data
-
-  (implies
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-state j i channels-1))
-
-    (project-channel-msgs-to-spec
-     (channel-state j i channels-2)))
-
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-state
-      j i
-      (send-compute-message
-       local-state
-       k
-       nbrs
-       channels-1)))
-
-    (project-channel-msgs-to-spec
-     (channel-state
-      j i
-      (send-compute-message
-       local-state
-       k
-       nbrs
-       channels-2)))))
-
-  ;; Rewrite the complete equality proposition to T instead of
-  ;; rewriting one projected channel expression into the other.
-  :rule-classes
-  ((:rewrite
-    :corollary
+(local
+  (defthm
+    project-channel-msgs-to-spec-of-matching-send-compute-message-same-data
+  
     (implies
      (equal
       (project-channel-msgs-to-spec
        (channel-state j i channels-1))
-
+  
       (project-channel-msgs-to-spec
        (channel-state j i channels-2)))
-
-     (iff
-      (equal
-       (project-channel-msgs-to-spec
-        (channel-state
-         j i
-         (send-compute-message
-          local-state
-          k
-          nbrs
-          channels-1)))
-
-       (project-channel-msgs-to-spec
-        (channel-state
-         j i
-         (send-compute-message
-          local-state
-          k
-          nbrs
-          channels-2))))
-      t))))
-
-  :hints
-  (("Goal"
-    :induct
-    (matching-send-compute-message-induct
-     local-state
-     k
-     nbrs
-     channels-1
-     channels-2))))
+  
+     (equal
+      (project-channel-msgs-to-spec
+       (channel-state
+        j i
+        (send-compute-message
+         local-state
+         k
+         nbrs
+         channels-1)))
+  
+      (project-channel-msgs-to-spec
+       (channel-state
+        j i
+        (send-compute-message
+         local-state
+         k
+         nbrs
+         channels-2)))))
+  
+    ;; Rewrite the complete equality proposition to T instead of
+    ;; rewriting one projected channel expression into the other.
+    :rule-classes
+    ((:rewrite
+      :corollary
+      (implies
+       (equal
+        (project-channel-msgs-to-spec
+         (channel-state j i channels-1))
+  
+        (project-channel-msgs-to-spec
+         (channel-state j i channels-2)))
+  
+       (iff
+        (equal
+         (project-channel-msgs-to-spec
+          (channel-state
+           j i
+           (send-compute-message
+            local-state
+            k
+            nbrs
+            channels-1)))
+  
+         (project-channel-msgs-to-spec
+          (channel-state
+           j i
+           (send-compute-message
+            local-state
+            k
+            nbrs
+            channels-2))))
+        t))))
+  
+    :hints
+    (("Goal"
+      :induct
+      (matching-send-compute-message-induct
+       local-state
+       k
+       nbrs
+       channels-1
+       channels-2)))))
 
 
 ;; Extract local-state agreement for any process K that occurs in
@@ -959,121 +967,97 @@
 
 ;; Appending a message after an existing prefix is equivalent to
 ;; appending the message to the suffix.
-(defthm snoc-of-append
-  (equal
-   (snoc (append prefix channel) msg)
-   (append prefix
-           (snoc channel msg)))
-  :hints
-  (("Goal"
-    :induct (append prefix channel))))
+(local
+  (defthm snoc-of-append
+    (equal
+     (snoc (append prefix channel) msg)
+     (append prefix
+             (snoc channel msg)))
+    :hints
+    (("Goal"
+      :induct (append prefix channel)))))
 
 
 ;; One matching normal-message channel update preserves the fixed
 ;; PREFIX relation between the selected channel projections.
-(defthm projected-channel-prefix-relation-of-matching-send-update
-  (implies
-   (and
-    (equal (msg-type msg) :normal)
-
-    (equal
-     (project-channel-msgs-to-spec
-      (channel-state j i channels-1))
-
-     (append
-      prefix
+(local
+  (defthm projected-channel-prefix-relation-of-matching-send-update
+    (implies
+     (and
+      (equal (msg-type msg) :normal)
+  
+      (equal
+       (project-channel-msgs-to-spec
+        (channel-state j i channels-1))
+  
+       (append
+        prefix
+        (project-channel-msgs-to-spec
+         (channel-state j i channels-2)))))
+  
+     (equal
       (project-channel-msgs-to-spec
-       (channel-state j i channels-2)))))
-
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-state
-      j
-      i
-      (>channel
-       k
-       dst
-       (snoc
-        (channel-state k dst channels-1)
-        msg)
-       channels-1)))
-
-    (append
-     prefix
-     (project-channel-msgs-to-spec
-      (channel-state
-       j
-       i
-       (>channel
-        k
-        dst
-        (snoc
-         (channel-state k dst channels-2)
-         msg)
-        channels-2))))))
-
-  :hints
-  (("Goal"
-    :cases
-    ((equal j k)
-     (equal i dst)))))
+       (channel-state
+        j
+        i
+        (>channel
+         k
+         dst
+         (snoc
+          (channel-state k dst channels-1)
+          msg)
+         channels-1)))
+  
+      (append
+       prefix
+       (project-channel-msgs-to-spec
+        (channel-state
+         j
+         i
+         (>channel
+          k
+          dst
+          (snoc
+           (channel-state k dst channels-2)
+           msg)
+          channels-2))))))
+  
+    :hints
+    (("Goal"
+      :cases
+      ((equal j k)
+       (equal i dst))))))
 
 
 ;; Applying the same SEND-COMPUTE-MESSAGE traversal preserves the
 ;; fixed PREFIX relation between the selected channel projections.
-(defthm
-  project-channel-msgs-to-spec-of-matching-send-compute-message-with-prefix
-
-  (implies
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-state j i channels-1))
-
-    (append
-     prefix
-     (project-channel-msgs-to-spec
-      (channel-state j i channels-2))))
-
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-state
-      j
-      i
-      (send-compute-message
-       local-state
-       k
-       nbrs
-       channels-1)))
-
-    (append
-     prefix
-     (project-channel-msgs-to-spec
-      (channel-state
-       j
-       i
-       (send-compute-message
-        local-state
-        k
-        nbrs
-        channels-2))))))
-
-  ;; Use the equality as a complete proposition instead of using
-  ;; it as a substitution rule between its two sides.
-  :rule-classes
-  ((:rewrite
-    :corollary
+(local
+  (defthm
+    project-channel-msgs-to-spec-of-matching-send-compute-message-with-prefix
+  
     (implies
      (equal
       (project-channel-msgs-to-spec
        (channel-state j i channels-1))
-
+  
       (append
        prefix
        (project-channel-msgs-to-spec
         (channel-state j i channels-2))))
-
-     (iff
-      (equal
+  
+     (equal
+      (project-channel-msgs-to-spec
+       (channel-state
+        j
+        i
+        (send-compute-message
+         local-state
+         k
+         nbrs
+         channels-1)))
+  
+      (append
+       prefix
        (project-channel-msgs-to-spec
         (channel-state
          j
@@ -1082,30 +1066,57 @@
           local-state
           k
           nbrs
-          channels-1)))
-
-       (append
-        prefix
+          channels-2))))))
+  
+    ;; Use the equality as a complete proposition instead of using
+    ;; it as a substitution rule between its two sides.
+    :rule-classes
+    ((:rewrite
+      :corollary
+      (implies
+       (equal
         (project-channel-msgs-to-spec
-         (channel-state
-          j
-          i
-          (send-compute-message
-           local-state
-           k
-           nbrs
-           channels-2)))))
-      t))))
-
-  :hints
-  (("Goal"
-    :induct
-    (matching-send-compute-message-induct
-     local-state
-     k
-     nbrs
-     channels-1
-     channels-2))))
+         (channel-state j i channels-1))
+  
+        (append
+         prefix
+         (project-channel-msgs-to-spec
+          (channel-state j i channels-2))))
+  
+       (iff
+        (equal
+         (project-channel-msgs-to-spec
+          (channel-state
+           j
+           i
+           (send-compute-message
+            local-state
+            k
+            nbrs
+            channels-1)))
+  
+         (append
+          prefix
+          (project-channel-msgs-to-spec
+           (channel-state
+            j
+            i
+            (send-compute-message
+             local-state
+             k
+             nbrs
+             channels-2)))))
+        t))))
+  
+    :hints
+    (("Goal"
+      :induct
+      (matching-send-compute-message-induct
+       local-state
+       k
+       nbrs
+       channels-1
+       channels-2)))))
 
 
 ;; We get another subgoal at receive input if the channel-head
@@ -1264,95 +1275,98 @@
 
 ;; Sending a non-normal message on every outgoing channel does
 ;; not change any normal-message channel projection.
-(defthm project-channel-of-send-msg-all-when-msg-non-normal
-  (implies
-   (not
-    (equal (msg-type msg)
-           :normal))
-
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-state
-      j
-      i
-      (send-msg-all-outgoing-channels
-       msg
-       send-src
-       nbrs
-       channels)))
-
-    (project-channel-msgs-to-spec
-     (channel-state
-      j
-      i
-      channels)))))
+(local
+  (defthm project-channel-of-send-msg-all-when-msg-non-normal
+    (implies
+     (not
+      (equal (msg-type msg)
+             :normal))
+  
+     (equal
+      (project-channel-msgs-to-spec
+       (channel-state
+        j
+        i
+        (send-msg-all-outgoing-channels
+         msg
+         send-src
+         nbrs
+         channels)))
+  
+      (project-channel-msgs-to-spec
+       (channel-state
+        j
+        i
+        channels))))))
 
 
 ;; Removing a non-normal channel head does not change the
 ;; normal-message projection of any channel.
-(defthm project-channel-of-remove-message-when-head-non-normal
-  (implies
-   (not
-    (equal
-     (msg-type
-      (get-msg-from-channel
-       src
-       dst
-       channels))
-     :normal))
-
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-state
-      j
-      i
-      (remove-message-from-channel
-       src
-       dst
-       channels)))
-
-    (project-channel-msgs-to-spec
-     (channel-state
-      j
-      i
-      channels)))))
+(local
+  (defthm project-channel-of-remove-message-when-head-non-normal
+    (implies
+     (not
+      (equal
+       (msg-type
+        (get-msg-from-channel
+         src
+         dst
+         channels))
+       :normal))
+  
+     (equal
+      (project-channel-msgs-to-spec
+       (channel-state
+        j
+        i
+        (remove-message-from-channel
+         src
+         dst
+         channels)))
+  
+      (project-channel-msgs-to-spec
+       (channel-state
+        j
+        i
+        channels))))))
 
 
 ;; Consequently, receiving and removing a marker and then
 ;; forwarding it on every outgoing channel preserves every
 ;; normal-message channel projection.
-(defthm project-channel-of-remove-then-send-marker
-  (implies
-   (equal
-    (msg-type
-     (get-msg-from-channel
-      src
-      receiver
-      channels))
-    :marker)
-
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-state
-      j
-      i
-      (send-msg-all-outgoing-channels
+(local
+  (defthm project-channel-of-remove-then-send-marker
+    (implies
+     (equal
+      (msg-type
        (get-msg-from-channel
         src
         receiver
-        channels)
-       receiver
-       nbrs
-       (remove-message-from-channel
-        src
-        receiver
-        channels))))
-
-    (project-channel-msgs-to-spec
-     (channel-state
-      j
-      i
-      channels)))))
+        channels))
+      :marker)
+  
+     (equal
+      (project-channel-msgs-to-spec
+       (channel-state
+        j
+        i
+        (send-msg-all-outgoing-channels
+         (get-msg-from-channel
+          src
+          receiver
+          channels)
+         receiver
+         nbrs
+         (remove-message-from-channel
+          src
+          receiver
+          channels))))
+  
+      (project-channel-msgs-to-spec
+       (channel-state
+        j
+        i
+        channels))))))
 
 
 
@@ -1403,69 +1417,71 @@
 
 ;; Appending a non-normal message does not change the normal
 ;; messages preceding the target marker.
-(defthm normal-msgs-before-target-marker-of-snoc-non-normal
-  (implies
-   (not
-    (equal (msg-type msg)
-           :normal))
-
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
-      target-sid
-      (snoc channel msg)))
-
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
-      target-sid
-      channel))))
-
-  :hints
-  (("Goal"
-    :induct
-    (channel-before-target-marker
-     target-sid
-     channel))))
+(local
+  (defthm normal-msgs-before-target-marker-of-snoc-non-normal
+    (implies
+     (not
+      (equal (msg-type msg)
+             :normal))
+  
+     (equal
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        (snoc channel msg)))
+  
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        channel))))
+  
+    :hints
+    (("Goal"
+      :induct
+      (channel-before-target-marker
+       target-sid
+       channel)))))
 
 
 ;; Consequently, broadcasting a non-normal message does not
 ;; change the normal messages preceding a target marker on any
 ;; channel.
-(defthm normal-msgs-before-target-marker-of-send-msg-all-non-normal
-  (implies
-   (not
-    (equal (msg-type msg)
-           :normal))
-
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
-      target-sid
-      (channel-state
-       j
-       i
-       (send-msg-all-outgoing-channels
-        msg
-        send-src
-        nbrs
-        channels))))
-
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
-      target-sid
-      (channel-state
-       j
-       i
+(local
+  (defthm normal-msgs-before-target-marker-of-send-msg-all-non-normal
+    (implies
+     (not
+      (equal (msg-type msg)
+             :normal))
+  
+     (equal
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        (channel-state
+         j
+         i
+         (send-msg-all-outgoing-channels
+          msg
+          send-src
+          nbrs
+          channels))))
+  
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        (channel-state
+         j
+         i
+         channels)))))
+  
+    :hints
+    (("Goal"
+      :induct
+      (send-msg-all-outgoing-channels
+       msg
+       send-src
+       nbrs
        channels)))))
-
-  :hints
-  (("Goal"
-    :induct
-    (send-msg-all-outgoing-channels
-     msg
-     send-src
-     nbrs
-     channels))))
 
 
 
@@ -1475,44 +1491,45 @@
 
 ;; SEND-COMPUTE-MESSAGE preserves the normal-message prefix before
 ;; an already-present target marker.  No source inequality is needed.
-(defthm
-  normal-msgs-before-target-marker-of-send-compute-message-when-marker-present
-
-  (implies
-   (marker-for-sid-in-channel-p
-    target-sid
-    (channel-state
-     j i channels))
-
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
+(local
+  (defthm
+    normal-msgs-before-target-marker-of-send-compute-message-when-marker-present
+  
+    (implies
+     (marker-for-sid-in-channel-p
       target-sid
       (channel-state
-       j
-       i
-       (send-compute-message
-        local-state
-        k
-        nbrs
-        channels))))
-
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
-      target-sid
-      (channel-state
-       j
-       i
+       j i channels))
+  
+     (equal
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        (channel-state
+         j
+         i
+         (send-compute-message
+          local-state
+          k
+          nbrs
+          channels))))
+  
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        (channel-state
+         j
+         i
+         channels)))))
+  
+    :hints
+    (("Goal"
+      :induct
+      (send-compute-message
+       local-state
+       k
+       nbrs
        channels)))))
-
-  :hints
-  (("Goal"
-    :induct
-    (send-compute-message
-     local-state
-     k
-     nbrs
-     channels))))
 
 
 ;; On a nonempty channel, GET-MSG-FROM-CHANNEL returns exactly
@@ -1948,19 +1965,20 @@
 
 ;; The channel that delivers the first marker has an empty
 ;; recorded channel snapshot.
-(defthm
-  channel-snapshot-of-update-proc-for-first-marker-msg-sender
-
-  (equal
-   (g j
-      (g :channel-snapshots
-         (g sid
-            (g :snapshots
-               (update-proc-for-first-marker-msg
-                p
-                sid
-                j)))))
-   nil))
+(local
+  (defthm
+    channel-snapshot-of-update-proc-for-first-marker-msg-sender
+  
+    (equal
+     (g j
+        (g :channel-snapshots
+           (g sid
+              (g :snapshots
+                 (update-proc-for-first-marker-msg
+                  p
+                  sid
+                  j)))))
+     nil)))
 
 
 ;; Extract duplicate-freedom of a process's incoming-neighbor
@@ -2078,19 +2096,20 @@
 ;; Every channel-snapshot lookup in a newly created snapshot
 ;; entry is NIL.  The first-marker sender is explicitly mapped
 ;; to NIL, while every other channel has the default NIL value.
-(defthm
-  channel-snapshot-of-update-proc-for-first-marker-msg
-
-  (equal
-   (g incoming-nbr
-      (g :channel-snapshots
-         (g sid
-            (g :snapshots
-               (update-proc-for-first-marker-msg
-                p
-                sid
-                sender)))))
-   nil))
+(local
+  (defthm
+    channel-snapshot-of-update-proc-for-first-marker-msg
+  
+    (equal
+     (g incoming-nbr
+        (g :channel-snapshots
+           (g sid
+              (g :snapshots
+                 (update-proc-for-first-marker-msg
+                  p
+                  sid
+                  sender)))))
+     nil)))
 
 
 ;; If both endpoints are pre-cut, BEFORE-IMP-STATE-AGREE-AUX-P
@@ -2350,56 +2369,58 @@
 
 ;; Updating the snapshot entry for MARKER-SID does not change
 ;; the snapshot entry for a different TARGET-SID.
-(defthm
-  snapshot-entry-of-update-proc-for-non-first-marker-msg-different-sid
-
-  (implies
-   (not
-    (equal marker-sid
-           target-sid))
-
-   (equal
-    (g target-sid
-       (g :snapshots
-          (update-proc-for-non-first-marker-msg
-           p
-           marker-sid
-           sender)))
-
-    (g target-sid
-       (g :snapshots p)))))
+(local
+  (defthm
+    snapshot-entry-of-update-proc-for-non-first-marker-msg-different-sid
+  
+    (implies
+     (not
+      (equal marker-sid
+             target-sid))
+  
+     (equal
+      (g target-sid
+         (g :snapshots
+            (update-proc-for-non-first-marker-msg
+             p
+             marker-sid
+             sender)))
+  
+      (g target-sid
+         (g :snapshots p))))))
 
 
 ;; Removing a non-target marker from the head of a channel does
 ;; not change the projected normal messages before TARGET-SID.
-(defthm
-  project-channel-before-target-marker-of-cdr-when-head-is-non-target-marker
-
-  (implies
-   (and
-    (consp channel)
-
-    (equal
-     (msg-type
-      (first channel))
-     :marker)
-
-    (not
+(local
+  (defthm
+    project-channel-before-target-marker-of-cdr-when-head-is-non-target-marker
+  
+    (implies
+     (and
+      (consp channel)
+  
+      (equal
+       (msg-type
+        (first channel))
+       :marker)
+  
+      (not
+       (equal
+        (sid
+         (first channel))
+        target-sid)))
+  
      (equal
-      (sid
-       (first channel))
-      target-sid)))
-
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
-      target-sid
-      channel))
-
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
-      target-sid
-      (rest channel))))))
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        channel))
+  
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        (rest channel)))))))
 
 
 ;; If X is in XS but is absent after removing Y, then X must
@@ -2421,61 +2442,63 @@
 ;; Processing a non-first marker only changes the waiting list
 ;; and status of the snapshot entry.  Its recorded channel
 ;; snapshots remain unchanged.
-(defthm
-  channel-snapshot-of-update-proc-for-non-first-marker-msg
-
-  (equal
-      (g :channel-snapshots
-         (g target-sid
-            (g :snapshots
-               (update-proc-for-non-first-marker-msg
-                p
-                target-sid
-                sender))))
-      (g :channel-snapshots
-         (g target-sid
-            (g :snapshots p)))))
+(local
+  (defthm
+    channel-snapshot-of-update-proc-for-non-first-marker-msg
+  
+    (equal
+        (g :channel-snapshots
+           (g target-sid
+              (g :snapshots
+                 (update-proc-for-non-first-marker-msg
+                  p
+                  target-sid
+                  sender))))
+        (g :channel-snapshots
+           (g target-sid
+              (g :snapshots p))))))
 
 ;; If the head of an incoming channel is the target marker, the
 ;; projected normal-message prefix before that marker is NIL.
-(defthm
-  projected-channel-before-target-marker-is-nil-when-head-is-target-marker
-
-  (implies
-   (and
-    (consp
-     (channel-state
-      incoming-nbr
-      i
-      channels))
-
-    (equal
-     (msg-type
-      (first
+(local
+  (defthm
+    projected-channel-before-target-marker-is-nil-when-head-is-target-marker
+  
+    (implies
+     (and
+      (consp
        (channel-state
         incoming-nbr
         i
-        channels)))
-     :marker)
-
-    (equal
-     (sid
-      (first
-       (channel-state
-        incoming-nbr
-        i
-        channels)))
-     target-sid))
-
-   (equal
-    (project-channel-msgs-to-spec
-     (channel-before-target-marker
-      target-sid
-      (channel-state
-       incoming-nbr
-       i
-       channels)))
-    nil)))
+        channels))
+  
+      (equal
+       (msg-type
+        (first
+         (channel-state
+          incoming-nbr
+          i
+          channels)))
+       :marker)
+  
+      (equal
+       (sid
+        (first
+         (channel-state
+          incoming-nbr
+          i
+          channels)))
+       target-sid))
+  
+     (equal
+      (project-channel-msgs-to-spec
+       (channel-before-target-marker
+        target-sid
+        (channel-state
+         incoming-nbr
+         i
+         channels)))
+      nil))))
 
 
 ;; Extract duplicate-freedom of one waiting-marker row.
@@ -2526,24 +2549,25 @@
 
 ;; Installing the first-marker snapshot entry for MARKER-SID
 ;; does not change the snapshot entry for a different TARGET-SID.
-(defthm
-  snapshot-entry-of-update-proc-for-first-marker-msg-different-sid
-
-  (implies
-   (not
-    (equal marker-sid
-           target-sid))
-
-   (equal
-    (g target-sid
-       (g :snapshots
-          (update-proc-for-first-marker-msg
-           p
-           marker-sid
-           sender)))
-
-    (g target-sid
-       (g :snapshots p)))))
+(local
+  (defthm
+    snapshot-entry-of-update-proc-for-first-marker-msg-different-sid
+  
+    (implies
+     (not
+      (equal marker-sid
+             target-sid))
+  
+     (equal
+      (g target-sid
+         (g :snapshots
+            (update-proc-for-first-marker-msg
+             p
+             marker-sid
+             sender)))
+  
+      (g target-sid
+         (g :snapshots p))))))
 
 
 
@@ -2608,453 +2632,466 @@
 ;; If TARGET-SID occurs exactly once in SNAPSHOT-IDS and its
 ;; entry is recording channel J, RECORD-MSG-IN-SNAPSHOTS appends
 ;; MSG exactly once to that channel record.
-(defthm
-  channel-snapshot-of-record-msg-in-snapshots-when-recording
-
-  (implies
-   (and
-    (uniquep snapshot-ids)
-
-    (memberp target-sid
-             snapshot-ids)
-
-    (equal
-     (g :status
-        (g target-sid snapshots))
-     :checkpointing)
-
-    (memberp
-     j
-     (g :waiting-marker-from
-        (g target-sid snapshots))))
-
-   (equal
-    (g j
-       (g :channel-snapshots
-          (g target-sid
-             (record-msg-in-snapshots
-              snapshots
-              snapshot-ids
-              j
-              msg))))
-
-    (snoc
-     (g j
-        (g :channel-snapshots
-           (g target-sid snapshots)))
-     msg))))
+(local
+  (defthm
+    channel-snapshot-of-record-msg-in-snapshots-when-recording
+  
+    (implies
+     (and
+      (uniquep snapshot-ids)
+  
+      (memberp target-sid
+               snapshot-ids)
+  
+      (equal
+       (g :status
+          (g target-sid snapshots))
+       :checkpointing)
+  
+      (memberp
+       j
+       (g :waiting-marker-from
+          (g target-sid snapshots))))
+  
+     (equal
+      (g j
+         (g :channel-snapshots
+            (g target-sid
+               (record-msg-in-snapshots
+                snapshots
+                snapshot-ids
+                j
+                msg))))
+  
+      (snoc
+       (g j
+          (g :channel-snapshots
+             (g target-sid snapshots)))
+       msg)))))
 
 
 ;; GOOD-SNAPSHOTS-P contains a good entry for every SID in
 ;; SNAPSHOT-IDS.
-(defthm
-  good-snapshots-p-implies-good-snapshot-entry-p-for-member
-
-  (implies
-   (and
-    (good-snapshots-p
-     snapshot-ids
-     p
-     nbrs-from
-     ids)
-
-    (memberp sid snapshot-ids))
-
-   (good-snapshot-entry-p
-    (g sid
-       (g :snapshots p))
-    nbrs-from)))
+(local
+  (defthm
+    good-snapshots-p-implies-good-snapshot-entry-p-for-member
+  
+    (implies
+     (and
+      (good-snapshots-p
+       snapshot-ids
+       p
+       nbrs-from
+       ids)
+  
+      (memberp sid snapshot-ids))
+  
+     (good-snapshot-entry-p
+      (g sid
+         (g :snapshots p))
+      nbrs-from))))
 
 
 ;; Extract a good snapshot entry from GOOD-PROC-P.
-(defthm
-  good-proc-p-implies-good-snapshot-entry-p-for-member
-
-  (implies
-   (and
-    (good-proc-p p ids)
-
-    (memberp sid
-             (g :snapshot-ids p)))
-
-   (good-snapshot-entry-p
-    (g sid
-       (g :snapshots p))
-    (g :nbrs-from p))))
+(local
+  (defthm
+    good-proc-p-implies-good-snapshot-entry-p-for-member
+  
+    (implies
+     (and
+      (good-proc-p p ids)
+  
+      (memberp sid
+               (g :snapshot-ids p)))
+  
+     (good-snapshot-entry-p
+      (g sid
+         (g :snapshots p))
+      (g :nbrs-from p)))))
 
 
 ;; GOOD-PROC-P includes a well-formed snapshot-ID list, which
 ;; is duplicate-free.
-(defthm good-proc-p-implies-uniquep-snapshot-ids
-  (implies
-   (good-proc-p p all-ids)
-
-   (uniquep
-    (g :snapshot-ids p))))
+(local
+  (defthm good-proc-p-implies-uniquep-snapshot-ids
+    (implies
+     (good-proc-p p all-ids)
+  
+     (uniquep
+      (g :snapshot-ids p)))))
 
 ;; Extract uniqueness of the snapshot-ID list for one process.
-(defthm
-  good-procs-p-implies-uniquep-snapshot-ids-for-member
-
-  (implies
-   (and
-    (good-procs-p
-     ids
-     procs
-     all-ids)
-
-    (memberp i ids))
-
-   (uniquep
-    (g :snapshot-ids
-       (g i procs))))
-
-  :hints
-  (("Goal"
-    :use
-    ((:instance
-      good-proc-p-of-g-when-good-procs-p
-      (ids ids)
-      (procs procs)
-      (all-ids all-ids)
-      (i i))))))
+(local
+  (defthm
+    good-procs-p-implies-uniquep-snapshot-ids-for-member
+  
+    (implies
+     (and
+      (good-procs-p
+       ids
+       procs
+       all-ids)
+  
+      (memberp i ids))
+  
+     (uniquep
+      (g :snapshot-ids
+         (g i procs))))
+  
+    :hints
+    (("Goal"
+      :use
+      ((:instance
+        good-proc-p-of-g-when-good-procs-p
+        (ids ids)
+        (procs procs)
+        (all-ids all-ids)
+        (i i)))))))
 
 
 
 ;; For a process that has taken the target cut, metadata and the
 ;; implementation snapshot contain the same waiting-marker row.
-(defthm
-  cut-meta-imp-procs-consistent-p-implies-waiting-marker-row-equal
-
-  (implies
-   (and
-    (cut-meta-imp-procs-consistent-p
-     ids
-     target-sid
-     m
-     procs)
-
-    (memberp i ids)
-
-    (not
-     (memberp i
-              (cm-cut-not-taken m))))
-
-   (equal
-    (g i
-       (g :waiting-marker-from m))
-
-    (g :waiting-marker-from
-       (g target-sid
-          (g :snapshots
-             (g i procs)))))))
+(local
+  (defthm
+    cut-meta-imp-procs-consistent-p-implies-waiting-marker-row-equal
+  
+    (implies
+     (and
+      (cut-meta-imp-procs-consistent-p
+       ids
+       target-sid
+       m
+       procs)
+  
+      (memberp i ids)
+  
+      (not
+       (memberp i
+                (cm-cut-not-taken m))))
+  
+     (equal
+      (g i
+         (g :waiting-marker-from m))
+  
+      (g :waiting-marker-from
+         (g target-sid
+            (g :snapshots
+               (g i procs))))))))
 
 
 ;; Membership transfers from the metadata waiting row to the
 ;; target snapshot's waiting row.
-(defthm
-  metadata-waiting-member-implies-target-snapshot-waiting-member
-
-  (implies
-   (and
-    (cut-meta-imp-procs-consistent-p
-     ids
-     target-sid
-     m
-     procs)
-
-    (memberp i ids)
-
-    (not
-     (memberp i
-              (cm-cut-not-taken m)))
-
-    (memberp
-     j
-     (g i
-        (g :waiting-marker-from m))))
-
-   (memberp
-    j
-    (g :waiting-marker-from
-       (g target-sid
-          (g :snapshots
-             (g i procs))))))
-
-  :rule-classes nil
-
-  :hints
-  (("Goal"
-    :use
-    ((:instance
-      cut-meta-imp-procs-consistent-p-implies-waiting-marker-row-equal
-      (ids ids)
-      (target-sid target-sid)
-      (m m)
-      (procs procs)
-      (i i))))))
+(local
+  (defthm
+    metadata-waiting-member-implies-target-snapshot-waiting-member
+  
+    (implies
+     (and
+      (cut-meta-imp-procs-consistent-p
+       ids
+       target-sid
+       m
+       procs)
+  
+      (memberp i ids)
+  
+      (not
+       (memberp i
+                (cm-cut-not-taken m)))
+  
+      (memberp
+       j
+       (g i
+          (g :waiting-marker-from m))))
+  
+     (memberp
+      j
+      (g :waiting-marker-from
+         (g target-sid
+            (g :snapshots
+               (g i procs))))))
+  
+    :rule-classes nil
+  
+    :hints
+    (("Goal"
+      :use
+      ((:instance
+        cut-meta-imp-procs-consistent-p-implies-waiting-marker-row-equal
+        (ids ids)
+        (target-sid target-sid)
+        (m m)
+        (procs procs)
+        (i i)))))))
 
 
 ;; Under the strengthened GOOD-SNAPSHOT-ENTRY-P, a nonempty
 ;; waiting row implies that the snapshot is checkpointing.
-(defthm
-  good-snapshot-entry-p-and-waiting-member-implies-checkpointing
-
-  (implies
-   (and
-    (good-snapshot-entry-p
-     entry
-     nbrs-from)
-
-    (memberp
-     j
-     (g :waiting-marker-from entry)))
-
-   (equal
-    (g :status entry)
-    :checkpointing)))
+(local
+  (defthm
+    good-snapshot-entry-p-and-waiting-member-implies-checkpointing
+  
+    (implies
+     (and
+      (good-snapshot-entry-p
+       entry
+       nbrs-from)
+  
+      (memberp
+       j
+       (g :waiting-marker-from entry)))
+  
+     (equal
+      (g :status entry)
+      :checkpointing))))
 
 
 ;; Combine the structural and metadata facts to obtain the status
 ;; condition required by RECORD-MSG-IN-SNAPSHOTS.
-(defthm
-  target-snapshot-checkpointing-when-metadata-waits-for-channel
-
-  (implies
-   (and
-    (good-procs-p
-     ids
-     procs
-     ids)
-
-    (cut-meta-imp-procs-consistent-p
-     ids
-     target-sid
-     m
-     procs)
-
-    (memberp i ids)
-
-    (not
-     (memberp i
-              (cm-cut-not-taken m)))
-
-    (memberp
-     j
-     (g i
-        (g :waiting-marker-from m))))
-
-   (equal
-    (g :status
-       (g target-sid
-          (g :snapshots
-             (g i procs))))
-    :checkpointing))
-
-  :rule-classes nil
-
-  :hints
-  (("Goal"
-    :use
-    ((:instance
-      good-proc-p-of-g-when-good-procs-p
-      (ids ids)
-      (procs procs)
-      (all-ids ids)
-      (i i))
-
-     (:instance
-      cut-meta-imp-procs-consistent-p-implies-target-sid-present-when-cut-taken
-      (ids ids)
-      (target-sid target-sid)
-      (m m)
-      (procs procs)
-      (i i))
-
-     (:instance
-      good-proc-p-implies-good-snapshot-entry-p-for-member
-      (p (g i procs))
-      (ids ids)
-      (sid target-sid))
-
-     (:instance
-      metadata-waiting-member-implies-target-snapshot-waiting-member
-      (ids ids)
-      (target-sid target-sid)
-      (m m)
-      (procs procs)
-      (i i)
-      (j j))
-
-     (:instance
-      good-snapshot-entry-p-and-waiting-member-implies-checkpointing
-      (entry
-       (g target-sid
-          (g :snapshots
-             (g i procs))))
-      (nbrs-from
-       (g :nbrs-from
-          (g i procs)))
-      (j j))))))
+(local
+  (defthm
+    target-snapshot-checkpointing-when-metadata-waits-for-channel
+  
+    (implies
+     (and
+      (good-procs-p
+       ids
+       procs
+       ids)
+  
+      (cut-meta-imp-procs-consistent-p
+       ids
+       target-sid
+       m
+       procs)
+  
+      (memberp i ids)
+  
+      (not
+       (memberp i
+                (cm-cut-not-taken m)))
+  
+      (memberp
+       j
+       (g i
+          (g :waiting-marker-from m))))
+  
+     (equal
+      (g :status
+         (g target-sid
+            (g :snapshots
+               (g i procs))))
+      :checkpointing))
+  
+    :rule-classes nil
+  
+    :hints
+    (("Goal"
+      :use
+      ((:instance
+        good-proc-p-of-g-when-good-procs-p
+        (ids ids)
+        (procs procs)
+        (all-ids ids)
+        (i i))
+  
+       (:instance
+        cut-meta-imp-procs-consistent-p-implies-target-sid-present-when-cut-taken
+        (ids ids)
+        (target-sid target-sid)
+        (m m)
+        (procs procs)
+        (i i))
+  
+       (:instance
+        good-proc-p-implies-good-snapshot-entry-p-for-member
+        (p (g i procs))
+        (ids ids)
+        (sid target-sid))
+  
+       (:instance
+        metadata-waiting-member-implies-target-snapshot-waiting-member
+        (ids ids)
+        (target-sid target-sid)
+        (m m)
+        (procs procs)
+        (i i)
+        (j j))
+  
+       (:instance
+        good-snapshot-entry-p-and-waiting-member-implies-checkpointing
+        (entry
+         (g target-sid
+            (g :snapshots
+               (g i procs))))
+        (nbrs-from
+         (g :nbrs-from
+            (g i procs)))
+        (j j)))))))
 
 
 ;; If process I is recording the incoming channel from J for the
 ;; target snapshot, receiving MSG appends MSG to that recorded
 ;; channel.
-(defthm
-  channel-snapshot-of-update-proc-for-normal-msg-core-when-recording
+(local
+  (defthm
+    channel-snapshot-of-update-proc-for-normal-msg-core-when-recording
+  
+    (implies
+     (and
+      (good-state-p st)
+  
+      (cut-meta-imp-consistent-p
+       m
+       st)
+  
+      (memberp i
+               (g :proc-ids st))
+  
+      ;; I has taken the target cut.
+      (not
+       (memberp i
+                (cm-cut-not-taken m)))
+  
+      ;; The incoming channel J -> I is still being recorded.
+      (memberp
+       j
+       (g i
+          (g :waiting-marker-from m))))
+  
+     (equal
+      (g j
+         (g :channel-snapshots
+            (g (g :sid m)
+               (g :snapshots
+                  (update-proc-for-normal-msg-core
+                   (g i (g :procs st))
+                   j
+                   msg)))))
+  
+      (snoc
+       (g j
+          (g :channel-snapshots
+             (g (g :sid m)
+                (g :snapshots
+                   (g i (g :procs st))))))
+       msg)))
+  
+    :hints
+  (("Goal"
+    :use
+    ((:instance
+      good-procs-p-implies-uniquep-snapshot-ids-for-member
+      (ids (g :proc-ids m))
+      (procs (g :procs st))
+      (i i))
+  
+     (:instance
+      cut-meta-imp-procs-consistent-p-implies-target-sid-present-when-cut-taken
+      (ids (g :proc-ids m))
+      (target-sid (g :sid m))
+      (m m)
+      (procs (g :procs st))
+      (i i))
+  
+     (:instance
+      metadata-waiting-member-implies-target-snapshot-waiting-member
+      (ids (g :proc-ids m))
+      (target-sid (g :sid m))
+      (m m)
+      (procs (g :procs st))
+      (i i)
+      (j j))
+  
+     (:instance
+      target-snapshot-checkpointing-when-metadata-waits-for-channel
+      (ids (g :proc-ids m))
+      (target-sid (g :sid m))
+      (m m)
+      (procs (g :procs st))
+      (i i)
+      (j j))
+  
+     (:instance
+      channel-snapshot-of-record-msg-in-snapshots-when-recording
+      (snapshots
+       (g :snapshots
+          (g i (g :procs st))))
+      (snapshot-ids
+       (g :snapshot-ids
+          (g i (g :procs st))))
+      (target-sid (g :sid m))
+      (j j)
+      (msg msg)))))))
 
-  (implies
-   (and
-    (good-state-p st)
-
-    (cut-meta-imp-consistent-p
-     m
-     st)
-
-    (memberp i
-             (g :proc-ids st))
-
-    ;; I has taken the target cut.
-    (not
-     (memberp i
-              (cm-cut-not-taken m)))
-
-    ;; The incoming channel J -> I is still being recorded.
-    (memberp
-     j
-     (g i
-        (g :waiting-marker-from m))))
-
-   (equal
-    (g j
-       (g :channel-snapshots
-          (g (g :sid m)
-             (g :snapshots
-                (update-proc-for-normal-msg-core
-                 (g i (g :procs st))
-                 j
-                 msg)))))
-
-    (snoc
-     (g j
-        (g :channel-snapshots
-           (g (g :sid m)
-              (g :snapshots
-                 (g i (g :procs st))))))
-     msg)))
-
-  :hints
-(("Goal"
-  :use
-  ((:instance
-    good-procs-p-implies-uniquep-snapshot-ids-for-member
-    (ids (g :proc-ids m))
-    (procs (g :procs st))
-    (i i))
-
-   (:instance
-    cut-meta-imp-procs-consistent-p-implies-target-sid-present-when-cut-taken
-    (ids (g :proc-ids m))
-    (target-sid (g :sid m))
-    (m m)
-    (procs (g :procs st))
-    (i i))
-
-   (:instance
-    metadata-waiting-member-implies-target-snapshot-waiting-member
-    (ids (g :proc-ids m))
-    (target-sid (g :sid m))
-    (m m)
-    (procs (g :procs st))
-    (i i)
-    (j j))
-
-   (:instance
-    target-snapshot-checkpointing-when-metadata-waits-for-channel
-    (ids (g :proc-ids m))
-    (target-sid (g :sid m))
-    (m m)
-    (procs (g :procs st))
-    (i i)
-    (j j))
-
-   (:instance
-    channel-snapshot-of-record-msg-in-snapshots-when-recording
-    (snapshots
-     (g :snapshots
-        (g i (g :procs st))))
-    (snapshot-ids
-     (g :snapshot-ids
-        (g i (g :procs st))))
-    (target-sid (g :sid m))
-    (j j)
-    (msg msg))))))
 
 
-
-(defthm append-of-snoc
-  (equal
-   (append
-    (snoc x y)
-    z)
-
-   (append
-    x
-    (cons y z))))
+(local
+  (defthm append-of-snoc
+    (equal
+     (append
+      (snoc x y)
+      z)
+  
+     (append
+      x
+      (cons y z)))))
 
 
 
 ;; RECORD-MSG-IN-SNAPSHOTS may append MSG to the channel record
 ;; for J, but it does not change the record for another incoming
 ;; neighbor.
-(defthm
-  other-channel-snapshot-of-record-msg-in-snapshots
-
-  (implies
-   (not
-    (equal incoming-nbr j))
-
-   (equal
-    (g incoming-nbr
-       (g :channel-snapshots
-          (g target-sid
-             (record-msg-in-snapshots
-              snapshots
-              snapshot-ids
-              j
-              msg))))
-
-    (g incoming-nbr
-       (g :channel-snapshots
-          (g target-sid
-             snapshots))))))
+(local
+  (defthm
+    other-channel-snapshot-of-record-msg-in-snapshots
+  
+    (implies
+     (not
+      (equal incoming-nbr j))
+  
+     (equal
+      (g incoming-nbr
+         (g :channel-snapshots
+            (g target-sid
+               (record-msg-in-snapshots
+                snapshots
+                snapshot-ids
+                j
+                msg))))
+  
+      (g incoming-nbr
+         (g :channel-snapshots
+            (g target-sid
+               snapshots)))))))
 
 
 ;; Process-level corollary: receiving a normal message from J
 ;; does not change the recorded channel for INCOMING-NBR when
 ;; the two neighbors are different.
-(defthm
-  other-channel-snapshot-of-update-proc-for-normal-msg-core
-
-  (implies
-   (not
-    (equal incoming-nbr j))
-
-   (equal
-    (g incoming-nbr
-       (g :channel-snapshots
-          (g target-sid
-             (g :snapshots
-                (update-proc-for-normal-msg-core
-                 p
-                 j
-                 msg)))))
-
-    (g incoming-nbr
-       (g :channel-snapshots
-          (g target-sid
-             (g :snapshots p)))))))
+(local
+  (defthm
+    other-channel-snapshot-of-update-proc-for-normal-msg-core
+  
+    (implies
+     (not
+      (equal incoming-nbr j))
+  
+     (equal
+      (g incoming-nbr
+         (g :channel-snapshots
+            (g target-sid
+               (g :snapshots
+                  (update-proc-for-normal-msg-core
+                   p
+                   j
+                   msg)))))
+  
+      (g incoming-nbr
+         (g :channel-snapshots
+            (g target-sid
+               (g :snapshots p))))))))
 
 
 
@@ -3079,137 +3116,142 @@
 
 ;; Recording normal messages changes only CHANNEL-SNAPSHOTS.
 ;; It preserves WAITING-MARKER-FROM for every snapshot entry.
-(defthm
-  waiting-marker-from-preserved-by-record-msg-in-snapshots
-
-  (equal
-   (g :waiting-marker-from
-      (g target-sid
-         (record-msg-in-snapshots
-          snapshots
-          snapshot-ids
-          sender
-          msg)))
-
-   (g :waiting-marker-from
-      (g target-sid snapshots))))
+(local
+  (defthm
+    waiting-marker-from-preserved-by-record-msg-in-snapshots
+  
+    (equal
+     (g :waiting-marker-from
+        (g target-sid
+           (record-msg-in-snapshots
+            snapshots
+            snapshot-ids
+            sender
+            msg)))
+  
+     (g :waiting-marker-from
+        (g target-sid snapshots)))))
 
 
 
 
 ;; If INCOMING-NBR is not being recorded for TARGET-SID,
 ;; RECORD-MSG-IN-SNAPSHOTS preserves that channel record.
-(defthm
-  channel-snapshot-of-record-msg-in-snapshots-when-not-waiting
-
-  (implies
-   (not
-    (memberp
-     incoming-nbr
-     (g :waiting-marker-from
-        (g target-sid snapshots))))
-
-   (equal
-    (g incoming-nbr
-       (g :channel-snapshots
-          (g target-sid
-             (record-msg-in-snapshots
-              snapshots
-              snapshot-ids
-              sender
-              msg))))
-
-    (g incoming-nbr
-       (g :channel-snapshots
-          (g target-sid snapshots))))))
+(local
+  (defthm
+    channel-snapshot-of-record-msg-in-snapshots-when-not-waiting
+  
+    (implies
+     (not
+      (memberp
+       incoming-nbr
+       (g :waiting-marker-from
+          (g target-sid snapshots))))
+  
+     (equal
+      (g incoming-nbr
+         (g :channel-snapshots
+            (g target-sid
+               (record-msg-in-snapshots
+                snapshots
+                snapshot-ids
+                sender
+                msg))))
+  
+      (g incoming-nbr
+         (g :channel-snapshots
+            (g target-sid snapshots)))))))
 
 ;; Process-level version.
-(defthm
-  channel-snapshot-of-update-proc-for-normal-msg-core-when-not-waiting
-
-  (implies
-   (not
-    (memberp
-     incoming-nbr
-     (g :waiting-marker-from
-        (g target-sid
-           (g :snapshots p)))))
-
-   (equal
-    (g incoming-nbr
-       (g :channel-snapshots
+(local
+  (defthm
+    channel-snapshot-of-update-proc-for-normal-msg-core-when-not-waiting
+  
+    (implies
+     (not
+      (memberp
+       incoming-nbr
+       (g :waiting-marker-from
           (g target-sid
-             (g :snapshots
-                (update-proc-for-normal-msg-core
-                 p
-                 sender
-                 msg)))))
-
-    (g incoming-nbr
-       (g :channel-snapshots
-          (g target-sid
-             (g :snapshots p)))))))
+             (g :snapshots p)))))
+  
+     (equal
+      (g incoming-nbr
+         (g :channel-snapshots
+            (g target-sid
+               (g :snapshots
+                  (update-proc-for-normal-msg-core
+                   p
+                   sender
+                   msg)))))
+  
+      (g incoming-nbr
+         (g :channel-snapshots
+            (g target-sid
+               (g :snapshots p))))))))
 
 
 ;; Transfer the closed-channel fact from the metadata waiting row
 ;; to the implementation snapshot and preserve its channel record.
-(defthm
-  closed-channel-snapshot-of-update-proc-for-normal-msg-core
-
-  (implies
-   (and
-    (cut-meta-imp-consistent-p
-     m
-     st)
-
-    (memberp i
-             (g :proc-ids st))
-
-    (not
-     (memberp i
-              (cm-cut-not-taken m)))
-
-    (not
-     (memberp
-      incoming-nbr
-      (g i
-         (g :waiting-marker-from m)))))
-
-   (equal
-    (g incoming-nbr
-       (g :channel-snapshots
-          (g (g :sid m)
-             (g :snapshots
-                (update-proc-for-normal-msg-core
-                 (g i (g :procs st))
-                 sender
-                 msg)))))
-
-    (g incoming-nbr
-       (g :channel-snapshots
-          (g (g :sid m)
-             (g :snapshots
-                (g i (g :procs st))))))))
-
-  :rule-classes
-  ((:rewrite
-    :match-free :all)))
+(local
+  (defthm
+    closed-channel-snapshot-of-update-proc-for-normal-msg-core
+  
+    (implies
+     (and
+      (cut-meta-imp-consistent-p
+       m
+       st)
+  
+      (memberp i
+               (g :proc-ids st))
+  
+      (not
+       (memberp i
+                (cm-cut-not-taken m)))
+  
+      (not
+       (memberp
+        incoming-nbr
+        (g i
+           (g :waiting-marker-from m)))))
+  
+     (equal
+      (g incoming-nbr
+         (g :channel-snapshots
+            (g (g :sid m)
+               (g :snapshots
+                  (update-proc-for-normal-msg-core
+                   (g i (g :procs st))
+                   sender
+                   msg)))))
+  
+      (g incoming-nbr
+         (g :channel-snapshots
+            (g (g :sid m)
+               (g :snapshots
+                  (g i (g :procs st))))))))
+  
+    :rule-classes
+    ((:rewrite
+      :match-free :all))))
 
 
 ;; A locally initiated checkpoint passes NIL as the first-marker
 ;; sender, so every recorded channel snapshot is initially empty.
-(defthm
-  channel-snapshot-of-make-snapshot-entry-with-nil-sender
-
-  (equal
-   (g incoming-nbr
-      (g :channel-snapshots
-         (make-snapshot-entry
-          local-state
-          waiting-marker-from
-          nil)))
-
-   nil))
+(local
+  (defthm
+    channel-snapshot-of-make-snapshot-entry-with-nil-sender
+  
+    (equal
+     (g incoming-nbr
+        (g :channel-snapshots
+           (make-snapshot-entry
+            local-state
+            waiting-marker-from
+            nil)))
+  
+     nil)))
 
 
 
@@ -3450,80 +3492,81 @@
 
 
 ;; we prove an aux version
-(defthm incoming-channels-snapshot-invariant-p-preserved-aux
-  (let ((before-st-cur
-         (before-cut-state-from-meta
-          imp-st-start m-cur)))
-    (implies
-     (and
-      (good-state-p imp-st-cur)
-      (good-state-p before-st-cur)
-      (recovery-free-state-p imp-st-cur)
-      (recovery-free-state-p before-st-cur)
-      (cl-checkpoint-body-input-p input)
-      (legal-inputp imp-st-cur input)
-      (good-cut-meta-p m-cur)
-      (cut-meta-imp-consistent-p m-cur imp-st-cur)
-      (memberp i (proc-ids imp-st-cur))
-      (before-imp-state-agree-p
-       m-cur imp-st-cur before-st-cur)
-
-      ;; Every element of the induction list is an incoming
-      ;; neighbor of I.
-      (subset
-       incoming-nbrs
-       (nbrs-from (g i (procs imp-st-cur))))
-
-      (incoming-channels-cut-phase-consistent-p
-       incoming-nbrs i m-cur imp-st-cur)
+(local
+  (defthm incoming-channels-snapshot-invariant-p-preserved-aux
+    (let ((before-st-cur
+           (before-cut-state-from-meta
+            imp-st-start m-cur)))
+      (implies
+       (and
+        (good-state-p imp-st-cur)
+        (good-state-p before-st-cur)
+        (recovery-free-state-p imp-st-cur)
+        (recovery-free-state-p before-st-cur)
+        (cl-checkpoint-body-input-p input)
+        (legal-inputp imp-st-cur input)
+        (good-cut-meta-p m-cur)
+        (cut-meta-imp-consistent-p m-cur imp-st-cur)
+        (memberp i (proc-ids imp-st-cur))
+        (before-imp-state-agree-p
+         m-cur imp-st-cur before-st-cur)
+  
+        ;; Every element of the induction list is an incoming
+        ;; neighbor of I.
+        (subset
+         incoming-nbrs
+         (nbrs-from (g i (procs imp-st-cur))))
+  
+        (incoming-channels-cut-phase-consistent-p
+         incoming-nbrs i m-cur imp-st-cur)
+        (incoming-channels-snapshot-invariant-p
+         incoming-nbrs i m-cur imp-st-cur before-st-cur))
+  
+       (let* ((m-next
+               (process-cut-step input imp-st-cur m-cur))
+              (imp-st-next
+               (system-step imp-st-cur input))
+              (before-st-next
+               (before-cut-state-from-meta
+                imp-st-start m-next)))
+         (incoming-channels-snapshot-invariant-p
+          incoming-nbrs
+          i
+          m-next
+          imp-st-next
+          before-st-next))))
+  
+    :hints
+    (("Subgoal *1/2''"
+      :use
+      ((:instance
+        one-channel-snapshot-invariant-p-preserved-by-one-step-history
+        (incoming-nbr (car incoming-nbrs)))))
+     ("Goal"
+      :induct
       (incoming-channels-snapshot-invariant-p
-       incoming-nbrs i m-cur imp-st-cur before-st-cur))
-
-     (let* ((m-next
-             (process-cut-step input imp-st-cur m-cur))
-            (imp-st-next
-             (system-step imp-st-cur input))
-            (before-st-next
-             (before-cut-state-from-meta
-              imp-st-start m-next)))
-       (incoming-channels-snapshot-invariant-p
-        incoming-nbrs
-        i
-        m-next
-        imp-st-next
-        before-st-next))))
-
-  :hints
-  (("Subgoal *1/2''"
-    :use
-    ((:instance
-      one-channel-snapshot-invariant-p-preserved-by-one-step-history
-      (incoming-nbr (car incoming-nbrs)))))
-   ("Goal"
-    :induct
-    (incoming-channels-snapshot-invariant-p
-     incoming-nbrs
-     i
-     m-cur
-     imp-st-cur
-     (before-cut-state-from-meta
-      imp-st-start m-cur))
-    :in-theory
-    (disable good-state-p
-             good-cut-meta-p
-             get-msg-from-channel
-             remove-message-from-channel
-             cut-meta-imp-consistent-p
-             recovery-free-state-p
-             system-step
-             process-cut-step
-             legal-inputp
-             cl-checkpoint-body-input-p
-             cm-cut-not-taken
-             before-imp-state-agree-p
-             before-cut-state-from-meta
-             one-channel-cut-phase-consistent-p
-             one-channel-snapshot-invariant-p))))
+       incoming-nbrs
+       i
+       m-cur
+       imp-st-cur
+       (before-cut-state-from-meta
+        imp-st-start m-cur))
+      :in-theory
+      (disable good-state-p
+               good-cut-meta-p
+               get-msg-from-channel
+               remove-message-from-channel
+               cut-meta-imp-consistent-p
+               recovery-free-state-p
+               system-step
+               process-cut-step
+               legal-inputp
+               cl-checkpoint-body-input-p
+               cm-cut-not-taken
+               before-imp-state-agree-p
+               before-cut-state-from-meta
+               one-channel-cut-phase-consistent-p
+               one-channel-snapshot-invariant-p)))))
 
 
 (defthm incoming-channels-snapshot-invariant-p-preserved-by-one-step-history
@@ -3681,62 +3724,63 @@
 
 
 
-(defthm processes-channel-snapshot-invariant-p-preserved-aux
-  (let ((before-st-cur
-         (before-cut-state-from-meta imp-st-start m-cur)))
-    (implies
-     (and
-      (good-state-p imp-st-cur)
-      (good-state-p before-st-cur)
-      (recovery-free-state-p imp-st-cur)
-      (recovery-free-state-p before-st-cur)
-      (cl-checkpoint-body-input-p input)
-      (legal-inputp imp-st-cur input)
-      (good-cut-meta-p m-cur)
-      (cut-meta-imp-consistent-p m-cur imp-st-cur)
-      (before-imp-state-agree-p
-       m-cur imp-st-cur before-st-cur)
-
-      (subset ids (proc-ids imp-st-cur))
-      (processes-channel-cut-phase-consistent-p
-       ids m-cur imp-st-cur)
+(local
+  (defthm processes-channel-snapshot-invariant-p-preserved-aux
+    (let ((before-st-cur
+           (before-cut-state-from-meta imp-st-start m-cur)))
+      (implies
+       (and
+        (good-state-p imp-st-cur)
+        (good-state-p before-st-cur)
+        (recovery-free-state-p imp-st-cur)
+        (recovery-free-state-p before-st-cur)
+        (cl-checkpoint-body-input-p input)
+        (legal-inputp imp-st-cur input)
+        (good-cut-meta-p m-cur)
+        (cut-meta-imp-consistent-p m-cur imp-st-cur)
+        (before-imp-state-agree-p
+         m-cur imp-st-cur before-st-cur)
+  
+        (subset ids (proc-ids imp-st-cur))
+        (processes-channel-cut-phase-consistent-p
+         ids m-cur imp-st-cur)
+        (processes-channel-snapshot-invariant-p
+         ids m-cur imp-st-cur before-st-cur))
+  
+       (let* ((m-next
+               (process-cut-step input imp-st-cur m-cur))
+              (imp-st-next
+               (system-step imp-st-cur input))
+              (before-st-next
+               (before-cut-state-from-meta
+                imp-st-start m-next)))
+         (processes-channel-snapshot-invariant-p
+          ids m-next imp-st-next before-st-next))))
+  
+    :hints
+    (("Goal"
+      :induct
       (processes-channel-snapshot-invariant-p
-       ids m-cur imp-st-cur before-st-cur))
-
-     (let* ((m-next
-             (process-cut-step input imp-st-cur m-cur))
-            (imp-st-next
-             (system-step imp-st-cur input))
-            (before-st-next
-             (before-cut-state-from-meta
-              imp-st-start m-next)))
-       (processes-channel-snapshot-invariant-p
-        ids m-next imp-st-next before-st-next))))
-
-  :hints
-  (("Goal"
-    :induct
-    (processes-channel-snapshot-invariant-p
-     ids m-cur imp-st-cur
-     (before-cut-state-from-meta imp-st-start m-cur))
-    :in-theory
-    (disable good-state-p
-             good-cut-meta-p
-             cut-meta-imp-consistent-p
-             recovery-free-state-p
-             system-step
-             process-cut-step
-             legal-inputp
-             cl-checkpoint-body-input-p
-             before-imp-state-agree-p
-             before-cut-state-from-meta
-             one-process-channel-snapshot-invariant-p))
-
-   ("Subgoal *1/2''"
-    :use
-    ((:instance
-      one-process-channel-snapshot-invariant-p-preserved-by-one-step-history
-      (i (first ids)))))))
+       ids m-cur imp-st-cur
+       (before-cut-state-from-meta imp-st-start m-cur))
+      :in-theory
+      (disable good-state-p
+               good-cut-meta-p
+               cut-meta-imp-consistent-p
+               recovery-free-state-p
+               system-step
+               process-cut-step
+               legal-inputp
+               cl-checkpoint-body-input-p
+               before-imp-state-agree-p
+               before-cut-state-from-meta
+               one-process-channel-snapshot-invariant-p))
+  
+     ("Subgoal *1/2''"
+      :use
+      ((:instance
+        one-process-channel-snapshot-invariant-p-preserved-by-one-step-history
+        (i (first ids))))))))
 
 
 

@@ -1,38 +1,56 @@
-; MIT License
-;
-; Copyright (c) 2026 Mohammad Bin Monjil and Sandip Ray
-;
-; Permission is hereby granted, free of charge, to any person obtaining a copy
-; of this software and associated documentation files (the "Software"), to deal
-; in the Software without restriction, including without limitation the rights
-; to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-; copies of the Software, and to permit persons to whom the Software is
-; furnished to do so, subject to the following conditions:
-;
-; The above copyright notice and this permission notice shall be included in all
-; copies or substantial portions of the Software.
-;
-; THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-; IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-; FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-; AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-; LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-; OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-; SOFTWARE.
-
-
+;start setup
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Book setup
+;; Load the protocol model and invariant books used by the equivalence
+;; proofs.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 (in-package "ACL2")
+
 (include-book "model")
-(include-book "good_state_inv")
+
+(include-book "good_state_invariants")
 
 ;end setup
 
 
 ;start definitions: imp/spec equivalence predicates
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Imp/spec equivalence definitions
+;; The spec state keeps only application-visible process information.
+;; Implementation channels may contain protocol messages, but spec channels
+;; must match the projection of implementation channels after ignoring non-
+;; normal messages.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defun proc-equivalent-p (imp-p spec-p)
+  ;; Spec process keeps only the application-visible process fields.
+  (and
+   (equal (local-state imp-p)
+          (local-state spec-p))
+   (equal (nbrs-to imp-p)
+          (nbrs-to spec-p))
+   (equal (nbrs-from imp-p)
+          (nbrs-from spec-p))))
 
+(defun procs-equivalent-p (ids imp-procs spec-procs)
+  ;; Check process equivalence for every process id.
+  (if (endp ids)
+      t
+    (and
+     (proc-equivalent-p
+      (g (first ids) imp-procs)
+      (g (first ids) spec-procs))
+     (procs-equivalent-p
+      (rest ids)
+      imp-procs
+      spec-procs))))
 
 (defun imp-spec-channel-msgs-equivalent-p (imp-msgs spec-msgs)
   ;; SPEC-MSGS should be exactly the normal-message projection of IMP-MSGS.
+  ;;
+  ;; While scanning the implementation channel:
+  ;;   - marker/recovery/non-normal messages are skipped;
+  ;;   - normal messages must match the current head of the spec channel;
+  ;;   - the spec-channel pointer advances only when a normal msg is matched.
   (if (endp imp-msgs)
       (endp spec-msgs)
     (let ((msg (first imp-msgs)))
@@ -91,6 +109,9 @@
 
 (defun imp-spec-equivalent-p (imp-st spec-st)
   ;; Full implementation/spec equivalence:
+  ;;   1. same process ids;
+  ;;   2. same visible process fields;
+  ;;   3. spec channels are the normal-message projection of imp channels.
   (let ((ids (proc-ids imp-st)))
     (and
      (equal (proc-ids imp-st)
@@ -112,15 +133,13 @@
 ;; Basic consequences of full equivalence
 ;; Small projection facts used by later step-level proofs.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-(encapsulate ()
-
-(local-defthm proc-ids-equal-when-imp-spec-equivalent-p
+(defthm proc-ids-equal-when-imp-spec-equivalent-p
   (implies
    (imp-spec-equivalent-p imp-st spec-st)
    (equal (proc-ids imp-st)
           (proc-ids spec-st))))
 
-(local-defthm proc-equivalent-p-implies-local-state-equal
+(defthm proc-equivalent-p-implies-local-state-equal
   (implies
    (proc-equivalent-p imp-p spec-p)
    (equal
@@ -131,8 +150,12 @@
 
 
 ;start normal-step process update lemmas
-;; Normal-step process update lemmas A normal local step updates the same visible local-state field on both sides.
-(local-defthm proc-equivalent-p-of-same-local-state-update
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Normal-step process update lemmas
+;; A normal local step updates the same visible local-state field on both
+;; sides. Neighbor fields are unchanged, so process equivalence is preserved.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm proc-equivalent-p-of-same-local-state-update
   (implies
    (proc-equivalent-p imp-p spec-p)
    (proc-equivalent-p
@@ -155,7 +178,7 @@
           (g i spec-procs))
        spec-procs))))
 
-(local-defthm procs-equivalent-p-of-normal-local-state-update
+(defthm procs-equivalent-p-of-normal-local-state-update
   (implies
    (and
     (procs-equivalent-p ids imp-procs spec-procs)
@@ -185,7 +208,12 @@
 
 
 ;start normal-step send-compute channel lemmas
-;; Normal-step send-compute channel lemmas send-compute-message appends the same normal messages to implementation and spec channels.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Normal-step send-compute channel lemmas
+;; send-compute-message appends the same normal messages to implementation
+;; and spec channels. Therefore channel-message equivalence lifts from one
+;; channel, to incoming channels, to all channels.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 (defun send-compute-message-pair-induct
     (local sender nbrs imp-channels spec-channels)
   (if (endp nbrs)
@@ -216,7 +244,7 @@
        imp-channels
        spec-channels))))
 
-(local-defthm imp-spec-channel-msgs-equivalent-p-of-snoc-create-compute-message
+(defthm imp-spec-channel-msgs-equivalent-p-of-snoc-create-compute-message
   (implies
    (imp-spec-channel-msgs-equivalent-p imp-msgs spec-msgs)
    (imp-spec-channel-msgs-equivalent-p
@@ -225,7 +253,7 @@
     (snoc spec-msgs
           (create-compute-message local nbr)))))
 
-(local-defthm imp-spec-channel-msgs-equivalent-p-of-send-compute-message
+(defthm imp-spec-channel-msgs-equivalent-p-of-send-compute-message
   (implies
    (imp-spec-channel-msgs-equivalent-p
     (channel-state src dst imp-channels)
@@ -245,7 +273,7 @@
     (send-compute-message-pair-induct
      local sender nbrs imp-channels spec-channels))))
 
-(local-defthm incoming-channels-equivalent-for-proc-p-of-send-compute-message-same
+(defthm incoming-channels-equivalent-for-proc-p-of-send-compute-message-same
   (implies
    (incoming-channels-equivalent-for-proc-p
     srcs dst imp-channels spec-channels)
@@ -255,7 +283,7 @@
     (send-compute-message local sender nbrs imp-channels)
     (send-compute-message local sender nbrs spec-channels))))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-send-compute-message-same
+(defthm imp-spec-channels-equivalent-p-aux-of-send-compute-message-same
   (implies
    (imp-spec-channels-equivalent-p-aux
     ids imp-procs imp-channels spec-channels)
@@ -265,7 +293,7 @@
     (send-compute-message local sender nbrs imp-channels)
     (send-compute-message local sender nbrs spec-channels))))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-local-state-update-procs
+(defthm imp-spec-channels-equivalent-p-aux-of-local-state-update-procs
   (equal
    (imp-spec-channels-equivalent-p-aux
     ids
@@ -285,7 +313,11 @@
 
 
 ;start projection facts from process equivalence
-;; Projection facts from process equivalence When process tables are equivalent, the spec process has the same visible fields as the implementation process.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Projection facts from process equivalence
+;; When process tables are equivalent, the spec process has the same visible
+;; fields as the implementation process.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 (defthm local-state-of-spec-proc-when-procs-equivalent-p
   (implies
    (and
@@ -308,8 +340,12 @@
 
 
 ;start main theorem: normal step preserves full equivalence
-;; Main theorem: normal step preserves full equivalence Implementation and spec both perform the same normal local-state update and send the same compute messages.
-(local-defthm imp-spec-equivalent-p-of-step-normal
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Main theorem: normal step preserves full equivalence
+;; Implementation and spec both perform the same normal local-state update
+;; and send the same compute messages.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm imp-spec-equivalent-p-of-step-normal
   (implies
    (and
     (good-state-p imp-st)
@@ -338,7 +374,7 @@
 ;; Starting a checkpoint only changes implementation snapshot metadata. It
 ;; does not change the visible fields used by proc-equivalent-p.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-(local-defthm proc-equivalent-p-of-start-checkpoint-helper-left-same-proc
+(defthm proc-equivalent-p-of-start-checkpoint-helper-left-same-proc
   (implies
    (proc-equivalent-p (g i imp-procs)
                       (g i spec-procs))
@@ -346,7 +382,7 @@
     (g i (start-checkpoint-helper imp-procs i))
     (g i spec-procs))))
 
-(local-defthm proc-equivalent-p-of-start-checkpoint-helper-left-diff-proc
+(defthm proc-equivalent-p-of-start-checkpoint-helper-left-diff-proc
   (implies
    (and
     (not (equal k i))
@@ -356,7 +392,7 @@
     (g k (start-checkpoint-helper imp-procs i))
     (g k spec-procs))))
 
-(local-defthm procs-equivalent-p-of-start-checkpoint-helper-left
+(defthm procs-equivalent-p-of-start-checkpoint-helper-left
   (implies
    (procs-equivalent-p ids imp-procs spec-procs)
    (procs-equivalent-p
@@ -382,7 +418,7 @@
 ;; Markers are non-normal, so they are ignored by the channel projection
 ;; relation.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-(local-defthm imp-spec-channel-msgs-equivalent-p-of-snoc-create-marker-message-left
+(defthm imp-spec-channel-msgs-equivalent-p-of-snoc-create-marker-message-left
   (implies
    (imp-spec-channel-msgs-equivalent-p imp-msgs spec-msgs)
    (imp-spec-channel-msgs-equivalent-p
@@ -390,7 +426,7 @@
           (create-marker-message local sid))
     spec-msgs)))
 
-(local-defthm imp-spec-channel-msgs-equivalent-p-of-send-marker-one-channel
+(defthm imp-spec-channel-msgs-equivalent-p-of-send-marker-one-channel
   (implies
    (imp-spec-channel-msgs-equivalent-p
     (channel-state src dst imp-channels)
@@ -411,7 +447,7 @@
     :in-theory
     (disable create-marker-message))))
 
-(local-defthm incoming-channels-equivalent-for-proc-p-of-send-marker-left
+(defthm incoming-channels-equivalent-for-proc-p-of-send-marker-left
   (implies
    (incoming-channels-equivalent-for-proc-p
     srcs dst imp-channels spec-channels)
@@ -432,7 +468,7 @@
     :in-theory
     (disable create-marker-message send-msg-all-outgoing-channels))))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-send-marker-left
+(defthm imp-spec-channels-equivalent-p-aux-of-send-marker-left
   (implies
    (imp-spec-channels-equivalent-p-aux
     ids imp-procs imp-channels spec-channels)
@@ -448,10 +484,12 @@
   :hints
   (("Goal"
     ;; :induct
+    ;; (imp-spec-channels-equivalent-p-aux
+    ;;  ids imp-procs imp-channels spec-channels)
     :in-theory
     (disable create-marker-message))))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-start-checkpoint-helper-procs
+(defthm imp-spec-channels-equivalent-p-aux-of-start-checkpoint-helper-procs
   (equal
    (imp-spec-channels-equivalent-p-aux
     ids
@@ -470,8 +508,12 @@
 
 
 ;start main theorem: checkpoint step preserves full equivalence
-;; Main theorem: checkpoint step preserves full equivalence The implementation may install checkpoint metadata and send markers, while the spec state remains unchanged.
-(local-defthm imp-spec-equivalent-p-of-step-checkpoint
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Main theorem: checkpoint step preserves full equivalence
+;; The implementation may install checkpoint metadata and send markers, while
+;; the spec state remains unchanged.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm imp-spec-equivalent-p-of-step-checkpoint
   (implies
    (and
     (good-state-p imp-st)
@@ -497,8 +539,13 @@
 
 
 ;start recovery-start channel-equivalence lemmas
-;; Recovery-start channel-equivalence lemmas Starting recovery may change implementation recovery metadata/local state, so this block proves only channel equivalence.
-(local-defthm imp-spec-channel-msgs-equivalent-p-of-snoc-create-recovery-message-left
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Recovery-start channel-equivalence lemmas
+;; Starting recovery may change implementation recovery metadata/local state,
+;; so this block proves only channel equivalence. Recovery messages are non-
+;; normal and do not affect the spec channel projection.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm imp-spec-channel-msgs-equivalent-p-of-snoc-create-recovery-message-left
   (implies
    (imp-spec-channel-msgs-equivalent-p imp-msgs spec-msgs)
    (imp-spec-channel-msgs-equivalent-p
@@ -506,7 +553,7 @@
           (create-recovery-message local sid))
     spec-msgs)))
 
-(local-defthm imp-spec-channel-msgs-equivalent-p-of-send-recovery-message-left
+(defthm imp-spec-channel-msgs-equivalent-p-of-send-recovery-message-left
   (implies
    (imp-spec-channel-msgs-equivalent-p
     (channel-state src dst imp-channels)
@@ -525,7 +572,7 @@
     :in-theory
     (disable create-recovery-message))))
 
-(local-defthm incoming-channels-equivalent-for-proc-p-of-send-recovery-message-left
+(defthm incoming-channels-equivalent-for-proc-p-of-send-recovery-message-left
   (implies
    (incoming-channels-equivalent-for-proc-p
     srcs dst imp-channels spec-channels)
@@ -543,7 +590,7 @@
     :in-theory
     (disable create-recovery-message))))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-send-recovery-message-left
+(defthm imp-spec-channels-equivalent-p-aux-of-send-recovery-message-left
   (implies
    (imp-spec-channels-equivalent-p-aux
     ids imp-procs imp-channels spec-channels)
@@ -564,7 +611,7 @@
     :in-theory
     (disable create-recovery-message))))
 
-(local-defthm nbrs-from-of-start-recovery-helper
+(defthm nbrs-from-of-start-recovery-helper
   (equal
    (nbrs-from
     (g k
@@ -572,7 +619,7 @@
    (nbrs-from
     (g k procs))))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-start-recovery-helper-procs
+(defthm imp-spec-channels-equivalent-p-aux-of-start-recovery-helper-procs
   (equal
    (imp-spec-channels-equivalent-p-aux
     ids
@@ -592,7 +639,7 @@
     :in-theory
     (disable start-recovery-helper))))
 
-(local-defthm imp-spec-channels-equivalent-p-of-step-recover
+(defthm imp-spec-channels-equivalent-p-of-step-recover
   (implies
    (and
     (good-state-p imp-st)
@@ -623,19 +670,19 @@
 ;; Marker receive: proc-id preservation
 ;; Marker handlers do not create or remove processes.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-(local-defthm proc-ids-of-handle-first-marker-msg
+(defthm proc-ids-of-handle-first-marker-msg
   (equal
    (proc-ids
     (handle-first-marker-msg st i j msg))
    (proc-ids st)))
 
-(local-defthm proc-ids-of-handle-non-first-marker-msg
+(defthm proc-ids-of-handle-non-first-marker-msg
   (equal
    (proc-ids
     (handle-non-first-marker-msg st i j msg))
    (proc-ids st)))
 
-(local-defthm proc-ids-of-handle-marker-msg
+(defthm proc-ids-of-handle-marker-msg
   (equal
    (proc-ids
     (handle-marker-msg st i j msg))
@@ -645,15 +692,19 @@
 
 
 ;start non-first marker receive: process equivalence
-;; Non-first marker receive: process equivalence Non-first marker handling updates only snapshot bookkeeping for the receiver.
-(local-defthm proc-equivalent-p-of-update-proc-for-non-first-marker-msg-left
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Non-first marker receive: process equivalence
+;; Non-first marker handling updates only snapshot bookkeeping for the
+;; receiver. Visible process fields remain equivalent to the spec process.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm proc-equivalent-p-of-update-proc-for-non-first-marker-msg-left
   (implies
    (proc-equivalent-p imp-p spec-p)
    (proc-equivalent-p
     (update-proc-for-non-first-marker-msg imp-p sid j)
     spec-p)))
 
-(local-defthm procs-equivalent-p-of-set-non-first-marker-proc-left
+(defthm procs-equivalent-p-of-set-non-first-marker-proc-left
   (implies
    (and
     (procs-equivalent-p ids imp-procs spec-procs)
@@ -675,7 +726,7 @@
    ("Subgoal *1/2"
     :cases ((equal i (car ids))))))
 
-(local-defthm procs-equivalent-p-of-handle-non-first-marker-msg-left
+(defthm procs-equivalent-p-of-handle-non-first-marker-msg-left
   (implies
    (and
     (procs-equivalent-p ids
@@ -692,8 +743,13 @@
 
 
 ;start non-first marker receive: channel equivalence
-;; Non-first marker receive: channel equivalence The handler removes a marker from j -> i.
-(local-defthm imp-spec-channels-equivalent-p-aux-of-handle-non-first-marker-msg-procs
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Non-first marker receive: channel equivalence
+;; The handler removes a marker from j -> i. Since the removed message is
+;; non-normal, the normal-message projection of implementation channels is
+;; unchanged.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm imp-spec-channels-equivalent-p-aux-of-handle-non-first-marker-msg-procs
   (equal
    (imp-spec-channels-equivalent-p-aux
     ids
@@ -708,13 +764,13 @@
     imp-channels
     spec-channels)))
 
-(local-defthm channels-of-handle-non-first-marker-msg
+(defthm channels-of-handle-non-first-marker-msg
   (equal
    (channels
     (handle-non-first-marker-msg st i j msg))
    (remove-message-from-channel j i (channels st))))
 
-(local-defthm imp-spec-channel-msgs-equivalent-p-of-cdr-left-when-head-non-normal
+(defthm imp-spec-channel-msgs-equivalent-p-of-cdr-left-when-head-non-normal
   (implies
    (and
     (imp-spec-channel-msgs-equivalent-p imp-msgs spec-msgs)
@@ -724,7 +780,7 @@
     (rest imp-msgs)
     spec-msgs)))
 
-(local-defthm imp-spec-channel-msgs-equivalent-p-of-remove-message-from-channel-left
+(defthm imp-spec-channel-msgs-equivalent-p-of-remove-message-from-channel-left
   (implies
    (and
     (imp-spec-channel-msgs-equivalent-p
@@ -752,7 +808,7 @@
     :cases ((and (equal src rm-src)
                  (equal dst rm-dst))))))
 
-(local-defthm incoming-channels-equivalent-for-proc-p-of-remove-message-from-channel-left
+(defthm incoming-channels-equivalent-for-proc-p-of-remove-message-from-channel-left
   (implies
    (and
     (incoming-channels-equivalent-for-proc-p
@@ -773,7 +829,7 @@
     (remove-message-from-channel rm-src rm-dst imp-channels)
     spec-channels)))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-remove-message-from-channel-left
+(defthm imp-spec-channels-equivalent-p-aux-of-remove-message-from-channel-left
   (implies
    (and
     (imp-spec-channels-equivalent-p-aux
@@ -804,7 +860,7 @@
      remove-message-from-channel
      incoming-channels-equivalent-for-proc-p))))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-channels-handle-non-first-marker-msg-left
+(defthm imp-spec-channels-equivalent-p-aux-of-channels-handle-non-first-marker-msg-left
   (implies
    (and
     (imp-spec-channels-equivalent-p-aux
@@ -843,15 +899,19 @@
 
 
 ;start first marker receive: process equivalence
-;; First marker receive: process equivalence First marker handling creates snapshot metadata but leaves local-state and neighbor fields unchanged.
-(local-defthm proc-equivalent-p-of-update-proc-for-first-marker-msg-left
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; First marker receive: process equivalence
+;; First marker handling creates snapshot metadata but leaves local-state and
+;; neighbor fields unchanged.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm proc-equivalent-p-of-update-proc-for-first-marker-msg-left
   (implies
    (proc-equivalent-p imp-p spec-p)
    (proc-equivalent-p
     (update-proc-for-first-marker-msg imp-p sid j)
     spec-p)))
 
-(local-defthm procs-equivalent-p-of-set-first-marker-proc-left
+(defthm procs-equivalent-p-of-set-first-marker-proc-left
   (implies
    (and
     (procs-equivalent-p ids imp-procs spec-procs)
@@ -873,7 +933,7 @@
    ("Subgoal *1/2"
     :cases ((equal i (car ids))))))
 
-(local-defthm procs-equivalent-p-of-handle-first-marker-msg-left
+(defthm procs-equivalent-p-of-handle-first-marker-msg-left
   (implies
    (and
     (procs-equivalent-p ids
@@ -894,8 +954,12 @@
 
 
 ;start reusable non-normal send lemmas
-;; Reusable non-normal send lemmas These generic lemmas cover sending any non-normal protocol message on implementation channels only.
-(local-defthm imp-spec-channel-msgs-equivalent-p-of-snoc-non-normal-left
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Reusable non-normal send lemmas
+;; These generic lemmas cover sending any non-normal protocol message on
+;; implementation channels only.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm imp-spec-channel-msgs-equivalent-p-of-snoc-non-normal-left
   (implies
    (and
     (imp-spec-channel-msgs-equivalent-p imp-msgs spec-msgs)
@@ -904,7 +968,7 @@
     (snoc imp-msgs msg)
     spec-msgs)))
 
-(local-defthm imp-spec-channel-msgs-equivalent-p-of-send-non-normal-msg-left
+(defthm imp-spec-channel-msgs-equivalent-p-of-send-non-normal-msg-left
   (implies
    (and
     (imp-spec-channel-msgs-equivalent-p
@@ -921,7 +985,7 @@
       imp-channels))
     (channel-state src dst spec-channels))))
 
-(local-defthm incoming-channels-equivalent-for-proc-p-of-send-non-normal-msg-left
+(defthm incoming-channels-equivalent-for-proc-p-of-send-non-normal-msg-left
   (implies
    (and
     (incoming-channels-equivalent-for-proc-p
@@ -937,7 +1001,7 @@
      imp-channels)
     spec-channels)))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-send-non-normal-msg-left
+(defthm imp-spec-channels-equivalent-p-aux-of-send-non-normal-msg-left
   (implies
    (and
     (imp-spec-channels-equivalent-p-aux
@@ -957,20 +1021,25 @@
 
 
 ;start first marker receive: channel/proc helper facts
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; First marker receive: channel/proc helper facts
-(local-defthm nbrs-from-of-install-snapshot-entry
+;; First marker handling preserves nbrs-from for all processes, removes the
+;; consumed marker, and forwards marker messages on outgoing implementation
+;; channels.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm nbrs-from-of-install-snapshot-entry
   (equal
    (nbrs-from
     (install-snapshot-entry sid entry p))
    (nbrs-from p)))
 
-(local-defthm nbrs-from-of-update-proc-for-first-marker-msg
+(defthm nbrs-from-of-update-proc-for-first-marker-msg
   (equal
    (nbrs-from
     (update-proc-for-first-marker-msg p sid j))
    (nbrs-from p)))
 
-(local-defthm nbrs-from-of-procs-handle-first-marker-msg
+(defthm nbrs-from-of-procs-handle-first-marker-msg
   (equal
    (nbrs-from
     (g k
@@ -983,7 +1052,7 @@
   (("Goal"
     :cases ((equal k i)))))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-handle-first-marker-msg-procs
+(defthm imp-spec-channels-equivalent-p-aux-of-handle-first-marker-msg-procs
   (equal
    (imp-spec-channels-equivalent-p-aux
     ids
@@ -1007,7 +1076,7 @@
     :in-theory
     (disable update-proc-for-first-marker-msg))))
 
-(local-defthm channels-of-handle-first-marker-msg
+(defthm channels-of-handle-first-marker-msg
   (equal
    (channels
     (handle-first-marker-msg st i j msg))
@@ -1021,8 +1090,12 @@
 
 
 ;start main theorem: marker receive preserves full equivalence
-;; Main theorem: marker receive preserves full equivalence Both first and non-first marker receives preserve visible process equivalence and channel projection equivalence.
-(local-defthm imp-spec-equivalent-p-of-step-rcv-marker
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Main theorem: marker receive preserves full equivalence
+;; Both first and non-first marker receives preserve visible process
+;; equivalence and channel projection equivalence.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm imp-spec-equivalent-p-of-step-rcv-marker
   (implies
    (and
     (good-state-p imp-st)
@@ -1062,14 +1135,19 @@
 
 
 ;start first recovery receive: channel equivalence only
-;; First recovery receive: channel equivalence only First recovery may restore implementation local state and set recovery status, so full process equivalence is not expected here.
-(local-defthm proc-ids-of-handle-first-recovery-msg
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; First recovery receive: channel equivalence only
+;; First recovery may restore implementation local state and set recovery
+;; status, so full process equivalence is not expected here. The proof keeps
+;; only the channel projection relation.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm proc-ids-of-handle-first-recovery-msg
   (equal
    (proc-ids
     (handle-first-recovery-msg st i j msg))
    (proc-ids st)))
 
-(local-defthm nbrs-from-of-procs-handle-first-recovery-msg
+(defthm nbrs-from-of-procs-handle-first-recovery-msg
   (equal
    (nbrs-from
     (g k
@@ -1087,7 +1165,7 @@
      replay-msgs-on-channel
      remove-from-list))))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-handle-first-recovery-msg-procs
+(defthm imp-spec-channels-equivalent-p-aux-of-handle-first-recovery-msg-procs
   (equal
    (imp-spec-channels-equivalent-p-aux
     ids
@@ -1114,7 +1192,7 @@
      replay-channel-snapshots
      replay-msgs-on-channel))))
 
-(local-defthm channels-of-handle-first-recovery-msg
+(defthm channels-of-handle-first-recovery-msg
   (equal
    (channels
     (handle-first-recovery-msg st i j msg))
@@ -1124,7 +1202,7 @@
     (nbrs-to (g i (procs st)))
     (remove-message-from-channel j i (channels st)))))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-channels-handle-first-recovery-msg-left
+(defthm imp-spec-channels-equivalent-p-aux-of-channels-handle-first-recovery-msg-left
   (implies
    (and
     (imp-spec-channels-equivalent-p-aux
@@ -1163,7 +1241,7 @@
      remove-message-from-channel
      get-msg-from-channel))))
 
-(local-defthm imp-spec-channels-equivalent-p-of-handle-first-recovery-msg
+(defthm imp-spec-channels-equivalent-p-of-handle-first-recovery-msg
   (implies
    (and
     (imp-spec-channels-equivalent-p
@@ -1198,7 +1276,7 @@
      get-msg-from-channel
      imp-spec-channels-equivalent-p-aux))))
 
-(local-defthm imp-spec-channels-equivalent-p-of-step-rcv-first-recovery
+(defthm imp-spec-channels-equivalent-p-of-step-rcv-first-recovery
   (implies
    (and
     (good-state-p imp-st)
@@ -1249,8 +1327,12 @@
 
 
 ;start non-first recovery receive: process equivalence
-;; Non-first recovery receive: process equivalence Non-first recovery only updates recovery bookkeeping.
-(local-defthm proc-equivalent-p-of-update-proc-for-non-first-recovery-msg-left
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Non-first recovery receive: process equivalence
+;; Non-first recovery only updates recovery bookkeeping. It does not change
+;; visible process fields, so process equivalence is preserved.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm proc-equivalent-p-of-update-proc-for-non-first-recovery-msg-left
   (implies
    (proc-equivalent-p imp-p spec-p)
    (proc-equivalent-p
@@ -1261,7 +1343,7 @@
     :in-theory
     (disable remove-from-list))))
 
-(local-defthm procs-equivalent-p-of-set-non-first-recovery-proc-left
+(defthm procs-equivalent-p-of-set-non-first-recovery-proc-left
   (implies
    (and
     (procs-equivalent-p ids imp-procs spec-procs)
@@ -1284,7 +1366,7 @@
    ("Subgoal *1/2"
     :cases ((equal i (car ids))))))
 
-(local-defthm procs-equivalent-p-of-handle-non-first-recovery-msg-left
+(defthm procs-equivalent-p-of-handle-non-first-recovery-msg-left
   (implies
    (and
     (procs-equivalent-p ids
@@ -1307,8 +1389,13 @@
 
 
 ;start non-first recovery receive: channel/proc helper facts
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Non-first recovery receive: channel/proc helper facts
-(local-defthm nbrs-from-of-update-proc-for-non-first-recovery-msg
+;; The non-first recovery helper preserves nbrs-from, the handler preserves
+;; proc-ids, and consuming a recovery message preserves channel projection
+;; because recovery is non-normal.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm nbrs-from-of-update-proc-for-non-first-recovery-msg
   (equal
    (nbrs-from
     (update-proc-for-non-first-recovery-msg p j))
@@ -1318,7 +1405,7 @@
     :in-theory
     (disable remove-from-list))))
 
-(local-defthm nbrs-from-of-procs-handle-non-first-recovery-msg
+(defthm nbrs-from-of-procs-handle-non-first-recovery-msg
   (equal
    (nbrs-from
     (g k
@@ -1335,7 +1422,7 @@
      update-proc-for-non-first-recovery-msg
      remove-from-list))))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-handle-non-first-recovery-msg-procs
+(defthm imp-spec-channels-equivalent-p-aux-of-handle-non-first-recovery-msg-procs
   (equal
    (imp-spec-channels-equivalent-p-aux
     ids
@@ -1363,19 +1450,19 @@
      update-proc-for-non-first-recovery-msg
      remove-from-list))))
 
-(local-defthm proc-ids-of-handle-non-first-recovery-msg
+(defthm proc-ids-of-handle-non-first-recovery-msg
   (equal
    (proc-ids
     (handle-non-first-recovery-msg st i j msg))
    (proc-ids st)))
 
-(local-defthm channels-of-handle-non-first-recovery-msg
+(defthm channels-of-handle-non-first-recovery-msg
   (equal
    (channels
     (handle-non-first-recovery-msg st i j msg))
    (remove-message-from-channel j i (channels st))))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-channels-handle-non-first-recovery-msg-left
+(defthm imp-spec-channels-equivalent-p-aux-of-channels-handle-non-first-recovery-msg-left
   (implies
    (and
     (imp-spec-channels-equivalent-p-aux
@@ -1417,8 +1504,12 @@
 
 
 ;start main theorem: non-first recovery receive preserves full equivalence
-;; Main theorem: non-first recovery receive preserves full equivalence Because only bookkeeping changes and one non-normal recovery message is removed, the full imp/spec.
-(local-defthm imp-spec-equivalent-p-of-handle-non-first-recovery-msg
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Main theorem: non-first recovery receive preserves full equivalence
+;; Because only bookkeeping changes and one non-normal recovery message is
+;; removed, the full imp/spec equivalence is preserved.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm imp-spec-equivalent-p-of-handle-non-first-recovery-msg
   (implies
    (and
     (imp-spec-equivalent-p imp-st spec-st)
@@ -1453,7 +1544,7 @@
      imp-spec-channels-equivalent-p-aux
      procs-equivalent-p))))
 
-(local-defthm imp-spec-equivalent-p-of-step-rcv-non-first-recovery
+(defthm imp-spec-equivalent-p-of-step-rcv-non-first-recovery
   (implies
    (and
     (good-state-p imp-st)
@@ -1502,14 +1593,19 @@
 
 
 ;start normal receive: process equivalence
-;; Normal receive: process equivalence A normal receive updates the implementation process using the normal- message core and updates the spec process using spec-step-rcv.
-(local-defthm proc-ids-of-handle-normal-msg-core
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Normal receive: process equivalence
+;; A normal receive updates the implementation process using the normal-
+;; message core and updates the spec process using spec-step-rcv. The local-
+;; state updates are aligned by the same received message.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm proc-ids-of-handle-normal-msg-core
   (equal
    (proc-ids
     (handle-normal-msg-core st i j msg))
    (proc-ids st)))
 
-(local-defthm proc-equivalent-p-of-update-proc-for-normal-msg-core-left-right
+(defthm proc-equivalent-p-of-update-proc-for-normal-msg-core-left-right
   (implies
    (proc-equivalent-p imp-p spec-p)
    (proc-equivalent-p
@@ -1525,7 +1621,7 @@
     :in-theory
     (disable record-msg-in-snapshots))))
 
-(local-defthm procs-equivalent-p-of-set-normal-msg-core-left-right
+(defthm procs-equivalent-p-of-set-normal-msg-core-left-right
   (implies
    (and
     (procs-equivalent-p ids imp-procs spec-procs)
@@ -1557,7 +1653,7 @@
    ("Subgoal *1/2"
     :cases ((equal i (car ids))))))
 
-(local-defthm procs-equivalent-p-of-handle-normal-msg-core-and-spec-step-rcv
+(defthm procs-equivalent-p-of-handle-normal-msg-core-and-spec-step-rcv
   (implies
    (and
     (procs-equivalent-p ids
@@ -1586,7 +1682,7 @@
      update-proc-for-normal-msg-core
      procs-equivalent-p))))
 
-(local-defthm proc-ids-of-spec-step-rcv
+(defthm proc-ids-of-spec-step-rcv
   (equal
    (proc-ids
     (spec-step-rcv st i j))
@@ -1596,8 +1692,12 @@
 
 
 ;start normal receive: getting the matching spec message
-;; Normal receive: getting the matching spec message If the implementation head message is normal, then the corresponding spec channel head is the same message.
-(local-defthm imp-spec-channel-msgs-equivalent-p-when-incoming-channels-equivalent-for-proc-p
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Normal receive: getting the matching spec message
+;; If the implementation head message is normal, then the corresponding spec
+;; channel head is the same message.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm imp-spec-channel-msgs-equivalent-p-when-incoming-channels-equivalent-for-proc-p
   (implies
    (and
     (incoming-channels-equivalent-for-proc-p
@@ -1607,7 +1707,7 @@
     (channel-state src dst imp-channels)
     (channel-state src dst spec-channels))))
 
-(local-defthm imp-spec-channel-msgs-equivalent-p-when-imp-spec-channels-equivalent-p-aux
+(defthm imp-spec-channel-msgs-equivalent-p-when-imp-spec-channels-equivalent-p-aux
   (implies
    (and
     (imp-spec-channels-equivalent-p-aux
@@ -1618,7 +1718,7 @@
     (channel-state src dst imp-channels)
     (channel-state src dst spec-channels))))
 
-(local-defthm first-spec-msg-when-left-head-normal-and-msgs-equivalent
+(defthm first-spec-msg-when-left-head-normal-and-msgs-equivalent
   (implies
    (and
     (imp-spec-channel-msgs-equivalent-p imp-msgs spec-msgs)
@@ -1627,7 +1727,7 @@
    (equal (first spec-msgs)
           (first imp-msgs))))
 
-(local-defthm get-msg-from-channel-equal-when-imp-spec-channels-equivalent-p-aux
+(defthm get-msg-from-channel-equal-when-imp-spec-channels-equivalent-p-aux
   (implies
    (and
     (imp-spec-channels-equivalent-p-aux
@@ -1678,18 +1778,25 @@
        (channel-state src dst spec-channels))))
 
     :in-theory
-    (disable imp-spec-channel-msgs-equivalent-p
+    (e/d
+     (get-msg-from-channel)
+     (imp-spec-channel-msgs-equivalent-p
       imp-spec-channel-msgs-equivalent-p-when-imp-spec-channels-equivalent-p-aux
       first-spec-msg-when-left-head-normal-and-msgs-equivalent
       imp-spec-channels-equivalent-p-aux
-      incoming-channels-equivalent-for-proc-p))))
+      incoming-channels-equivalent-for-proc-p)))))
 
 ;end normal receive: getting the matching spec message
 
 
 ;start normal receive: channel equivalence after consuming normal messages
-;; Normal receive: channel equivalence after consuming normal messages For a normal receive, both implementation and spec consume the same visible channel head.
-(local-defthm nbrs-from-of-procs-handle-normal-msg-core
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Normal receive: channel equivalence after consuming normal messages
+;; For a normal receive, both implementation and spec consume the same
+;; visible channel head. Therefore channel projection equivalence is
+;; preserved after removing the head from both channels.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm nbrs-from-of-procs-handle-normal-msg-core
   (equal
    (nbrs-from
     (g k
@@ -1707,7 +1814,7 @@
      record-msg-in-snapshots
      remove-message-from-channel))))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-handle-normal-msg-core-procs
+(defthm imp-spec-channels-equivalent-p-aux-of-handle-normal-msg-core-procs
   (equal
    (imp-spec-channels-equivalent-p-aux
     ids
@@ -1736,7 +1843,7 @@
      record-msg-in-snapshots
      remove-message-from-channel))))
 
-(local-defthm imp-spec-channel-msgs-equivalent-p-of-cdr-both-when-left-head-normal
+(defthm imp-spec-channel-msgs-equivalent-p-of-cdr-both-when-left-head-normal
   (implies
    (and
     (imp-spec-channel-msgs-equivalent-p imp-msgs spec-msgs)
@@ -1746,7 +1853,7 @@
     (rest imp-msgs)
     (rest spec-msgs))))
 
-(local-defthm imp-spec-channel-msgs-equivalent-p-of-remove-message-from-channel-both
+(defthm imp-spec-channel-msgs-equivalent-p-of-remove-message-from-channel-both
   (implies
    (and
     (imp-spec-channel-msgs-equivalent-p
@@ -1771,7 +1878,7 @@
      src dst
      (remove-message-from-channel rm-src rm-dst spec-channels)))))
 
-(local-defthm incoming-channels-equivalent-for-proc-p-of-remove-message-from-channel-both
+(defthm incoming-channels-equivalent-for-proc-p-of-remove-message-from-channel-both
   (implies
    (and
     (incoming-channels-equivalent-for-proc-p
@@ -1791,7 +1898,7 @@
     (remove-message-from-channel rm-src rm-dst imp-channels)
     (remove-message-from-channel rm-src rm-dst spec-channels))))
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-remove-message-from-channel-both
+(defthm imp-spec-channels-equivalent-p-aux-of-remove-message-from-channel-both
   (implies
    (and
     (imp-spec-channels-equivalent-p-aux
@@ -1822,7 +1929,7 @@
      get-msg-from-channel
      incoming-channels-equivalent-for-proc-p))))
 
-(local-defthm channels-of-handle-normal-msg-core
+(defthm channels-of-handle-normal-msg-core
   (equal
    (channels
     (handle-normal-msg-core st i j msg))
@@ -1834,7 +1941,7 @@
 ;;     (spec-step-rcv st i j))
 ;;    (remove-message-from-channel j i (channels st))))
 
-(local-defthm channels-of-spec-step-rcv-when-msg
+(defthm channels-of-spec-step-rcv-when-msg
   (implies
    (get-msg-from-channel j i (channels st))
    (equal
@@ -1842,7 +1949,7 @@
      (spec-step-rcv st i j))
     (remove-message-from-channel j i (channels st)))))
 
-(local-defthm channels-of-spec-step-rcv-when-no-msg
+(defthm channels-of-spec-step-rcv-when-no-msg
   (implies
    (not (get-msg-from-channel j i (channels st)))
    (equal
@@ -1854,8 +1961,12 @@
 
 
 ;start main theorem: normal receive preserves full equivalence
-;; Main theorem: normal receive preserves full equivalence The implementation and spec consume the same normal message and update the receiver consistently.
-(local-defthm imp-spec-equivalent-p-of-handle-normal-msg-core
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Main theorem: normal receive preserves full equivalence
+;; The implementation and spec consume the same normal message and update the
+;; receiver consistently.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(defthm imp-spec-equivalent-p-of-handle-normal-msg-core
   (implies
    (and
     (imp-spec-equivalent-p imp-st spec-st)
@@ -1906,7 +2017,20 @@
 
 
 ;start theorem: rep of good implementation state is equivalent
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; REP correctness for a single implementation state
+;;
+;; Goal:
+;;   If IMP-ST is a good implementation state, then REP produces a spec
+;;   state equivalent to IMP-ST.
+;;
+;; Intuition:
+;;   - REP keeps the same proc-ids.
+;;   - REP maps each implementation process to only the visible spec fields:
+;;       :local-state, :nbrs-to, :nbrs-from.
+;;   - REP projects each implementation channel by removing non-normal
+;;     protocol messages, exactly matching imp-spec-channel-msgs-equivalent-p.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1925,9 +2049,15 @@
 ;;    (memberp x ys)))
 
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Process part of REP
+;;
+;; REP maps each implementation process to a spec process containing the
+;; same visible fields. Therefore each mapped process is equivalent to the
+;; original implementation process.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(local-defthm proc-equivalent-p-of-map-proc-to-spec-proc
+(defthm proc-equivalent-p-of-map-proc-to-spec-proc
   (proc-equivalent-p
    imp-p
    (map-proc-to-spec-proc imp-p)))
@@ -1947,7 +2077,7 @@
     :induct (procs-equivalent-p ids imp-procs spec-procs))))
 
 
-(local-defthm procs-equivalent-p-of-map-procs-to-spec-procs
+(defthm procs-equivalent-p-of-map-procs-to-spec-procs
   (implies
    (uniquep ids)
    (procs-equivalent-p
@@ -1959,9 +2089,15 @@
     :induct (map-procs-to-spec-procs ids imp-procs))))
 
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Channel-message part of REP
+;;
+;; project-channel-msgs-to-spec keeps exactly the normal messages from the
+;; implementation channel. This is exactly the message-level equivalence
+;; predicate.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(local-defthm imp-spec-channel-msgs-equivalent-p-of-project-channel-msgs-to-spec
+(defthm imp-spec-channel-msgs-equivalent-p-of-project-channel-msgs-to-spec
   (imp-spec-channel-msgs-equivalent-p
    msgs
    (project-channel-msgs-to-spec msgs))
@@ -1970,9 +2106,18 @@
     :induct (project-channel-msgs-to-spec msgs))))
 
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Channel lookup facts for the channel projection built by REP
+;;
+;; REP builds a 2-D channel record:
+;;   outer key = destination
+;;   inner key = source
+;;
+;; These lemmas say that looking up src -> dst in the projected channel
+;; table returns the normal-message projection of the original imp channel.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(local-defthm g-of-project-channel-row-to-spec
+(defthm g-of-project-channel-row-to-spec
   (implies
    (and
     (uniquep srcs)
@@ -1986,7 +2131,7 @@
   (("Goal"
     :induct (project-channel-row-to-spec srcs dst imp-channels))))
 
-(local-defthm channel-state-of-project-channels-to-spec-aux
+(defthm channel-state-of-project-channels-to-spec-aux
   (implies
    (and
     (uniquep dsts)
@@ -2005,7 +2150,7 @@
     :induct (project-channels-to-spec-aux dsts srcs imp-channels))))
 
 
-(local-defthm channel-state-of-project-channels-to-spec
+(defthm channel-state-of-project-channels-to-spec
   (implies
    (and
     (uniquep ids)
@@ -2020,9 +2165,14 @@
      (channel-state src dst imp-channels)))))
 
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Lift channel projection to incoming channels for one destination.
+;;
+;; We need (subset srcs ids) because REP only projects channels whose source
+;; is in proc-ids. good-state-p will later provide this for nbrs-from.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(local-defthm incoming-channels-equivalent-for-proc-p-of-project-channels-to-spec
+(defthm incoming-channels-equivalent-for-proc-p-of-project-channels-to-spec
   (implies
    (and
     (uniquep ids)
@@ -2043,7 +2193,13 @@
      (project-channels-to-spec ids imp-channels)))))
 
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Helper predicate:
+;; every checked destination process has incoming neighbors contained in IDS.
+;;
+;; This isolates the exact neighbor fact needed by channel equivalence.
+;; good-state-p / good-procs-p should imply this.
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (defun all-nbrs-from-subset-p (dsts procs ids)
   (if (endp dsts)
@@ -2058,7 +2214,7 @@
       ids))))
 
 
-(local-defthm all-nbrs-from-subset-p-when-good-procs-p
+(defthm all-nbrs-from-subset-p-when-good-procs-p
   (implies
    (good-procs-p dsts procs ids)
    (all-nbrs-from-subset-p dsts procs ids))
@@ -2070,7 +2226,7 @@
 ;; Lift channel projection to all checked destination processes.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(local-defthm imp-spec-channels-equivalent-p-aux-of-project-channels-to-spec
+(defthm imp-spec-channels-equivalent-p-aux-of-project-channels-to-spec
   (implies
    (and
     (uniquep ids)
@@ -2096,7 +2252,7 @@
 ;; A good implementation state is equivalent to its REP.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(local-defthm imp-spec-equivalent-p-of-rep
+(defthm imp-spec-equivalent-p-of-rep
   (implies
    (good-state-p imp-st)
    (imp-spec-equivalent-p
@@ -2120,5 +2276,3 @@
    ids
    procs
    procs))
-
-) ;; end private channel-equivalence proof development

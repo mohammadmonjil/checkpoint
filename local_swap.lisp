@@ -24,7 +24,7 @@
 (include-book "model")
 (include-book "scan")
 (include-book "good_state_inv")
-(include-book "channel_equivalence")
+(include-book "imp_spec_equivalence")
 (include-book "basic")
 (include-book "recovery_inv")
 (include-book "cut_meta_inv")

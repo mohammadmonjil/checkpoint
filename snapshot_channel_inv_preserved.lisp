@@ -26,102 +26,105 @@
 (include-book "snapshot_channel_preds")
 
 
-(defthm legal-inputp-of-before-state-when-process-uncut
-  (implies
-   (and
-    (before-imp-state-agree-p m imp-st before-st)
-    (recovery-free-state-p before-st)
-    (cl-checkpoint-body-input-p input)
-    (legal-inputp imp-st input)
-    (cm-cut-not-taken-p m (pid input)))
-   (legal-inputp before-st input))
-  :rule-classes ((:rewrite :match-free :all))
-  :hints
-  (("Goal"
-    :do-not-induct t
-    :cases ((equal (ttype input) :receive)
-            (equal (ttype input) :start-checkpoint))
-    :use
-    ((:instance
-      before-imp-state-agree-aux-p-implies-one-uncut-process-agrees-p
-      (ids (proc-ids imp-st))
-      (i (pid input)))
-     (:instance
-      before-imp-state-agree-aux-p-implies-one-incoming-channel
-      (ids (proc-ids imp-st))
-      (i (pid input))
-      (incoming-nbr (sender input))))
-    :in-theory
-    (disable
-     before-imp-state-agree-aux-p
-      uncut-incoming-channels-agree-p
-      channel-through-target-marker
-      any-proc-recovering-p
-      no-recovery-msgs-in-channels-p))))
+(local
+  (defthm legal-inputp-of-before-state-when-process-uncut
+    (implies
+     (and
+      (before-imp-state-agree-p m imp-st before-st)
+      (recovery-free-state-p before-st)
+      (cl-checkpoint-body-input-p input)
+      (legal-inputp imp-st input)
+      (cm-cut-not-taken-p m (pid input)))
+     (legal-inputp before-st input))
+    :rule-classes ((:rewrite :match-free :all))
+    :hints
+    (("Goal"
+      :do-not-induct t
+      :cases ((equal (ttype input) :receive)
+              (equal (ttype input) :start-checkpoint))
+      :use
+      ((:instance
+        before-imp-state-agree-aux-p-implies-one-uncut-process-agrees-p
+        (ids (proc-ids imp-st))
+        (i (pid input)))
+       (:instance
+        before-imp-state-agree-aux-p-implies-one-incoming-channel
+        (ids (proc-ids imp-st))
+        (i (pid input))
+        (incoming-nbr (sender input))))
+      :in-theory
+      (disable
+       before-imp-state-agree-aux-p
+        uncut-incoming-channels-agree-p
+        channel-through-target-marker
+        any-proc-recovering-p
+        no-recovery-msgs-in-channels-p)))))
 
 ; The before-cut execution advances exactly when the acting process was
 ; uncut before the implementation step.
-(defthm before-cut-state-from-meta-after-process-cut-step
-  (equal
-   (before-cut-state-from-meta
-    imp-st-start (process-cut-step input st m))
-   (if (cm-cut-not-taken-p m (pid input))
-       (system-step
-        (before-cut-state-from-meta imp-st-start m) input)
-     (before-cut-state-from-meta imp-st-start m)))
-  :hints
-  (("Goal"
-    :do-not-induct t
-    :cases ((cm-cut-not-taken-p m (pid input)))
-    :in-theory
-    (disable
-     system-step run-imp))))
+(local
+  (defthm before-cut-state-from-meta-after-process-cut-step
+    (equal
+     (before-cut-state-from-meta
+      imp-st-start (process-cut-step input st m))
+     (if (cm-cut-not-taken-p m (pid input))
+         (system-step
+          (before-cut-state-from-meta imp-st-start m) input)
+       (before-cut-state-from-meta imp-st-start m)))
+    :hints
+    (("Goal"
+      :do-not-induct t
+      :cases ((cm-cut-not-taken-p m (pid input)))
+      :in-theory
+      (disable
+       system-step run-imp)))))
 
 ; Supply both reconstructed-state hypotheses needed by the next
 ; application of the one-step agreement theorem.
-(defthm before-cut-state-well-formed-preserved-by-one-step
-  (let ((before-st
-         (before-cut-state-from-meta imp-st-start m)))
-    (implies
-     (and
-      (good-state-p before-st)
-      (recovery-free-state-p before-st)
-      (cl-checkpoint-body-input-p input)
-      (legal-inputp st input)
-      (before-imp-state-agree-p m st before-st))
-     (let ((before-st-next
-            (before-cut-state-from-meta
-             imp-st-start (process-cut-step input st m))))
+(local
+  (defthm before-cut-state-well-formed-preserved-by-one-step
+    (let ((before-st
+           (before-cut-state-from-meta imp-st-start m)))
+      (implies
        (and
-        (good-state-p before-st-next)
-        (recovery-free-state-p before-st-next)))))
-  :hints
-  (("Goal"
-    :do-not-induct t
-    :cases ((cm-cut-not-taken-p m (pid input)))
-    :use
-    ((:instance legal-inputp-of-before-state-when-process-uncut
-      (imp-st st)
-      (before-st (before-cut-state-from-meta imp-st-start m)))
-     (:instance good-state-p-of-system-step-when-legal-inputp
-      (st (before-cut-state-from-meta imp-st-start m)))
-     (:instance recovery-free-state-p-preserved-by-checkpoint-body-step
-      (st (before-cut-state-from-meta imp-st-start m))))
-    :in-theory
-     (disable
-      before-cut-state-from-meta
-      process-cut-step
-      system-step
-      run-imp
-      legal-inputp
-      cl-checkpoint-body-input-p
-      good-state-p
-      recovery-free-state-p
-      before-imp-state-agree-p
-      cm-cut-not-taken-p
-      legal-inputp-of-before-state-when-process-uncut
-      good-state-p-of-system-step-when-legal-inputp
-      recovery-free-state-p-preserved-by-checkpoint-body-step))))
+        (good-state-p before-st)
+        (recovery-free-state-p before-st)
+        (cl-checkpoint-body-input-p input)
+        (legal-inputp st input)
+        (before-imp-state-agree-p m st before-st))
+       (let ((before-st-next
+              (before-cut-state-from-meta
+               imp-st-start (process-cut-step input st m))))
+         (and
+          (good-state-p before-st-next)
+          (recovery-free-state-p before-st-next)))))
+    :hints
+    (("Goal"
+      :do-not-induct t
+      :cases ((cm-cut-not-taken-p m (pid input)))
+      :use
+      ((:instance legal-inputp-of-before-state-when-process-uncut
+        (imp-st st)
+        (before-st (before-cut-state-from-meta imp-st-start m)))
+       (:instance good-state-p-of-system-step-when-legal-inputp
+        (st (before-cut-state-from-meta imp-st-start m)))
+       (:instance recovery-free-state-p-preserved-by-checkpoint-body-step
+        (st (before-cut-state-from-meta imp-st-start m))))
+      :in-theory
+       (disable
+        before-cut-state-from-meta
+        process-cut-step
+        system-step
+        run-imp
+        legal-inputp
+        cl-checkpoint-body-input-p
+        good-state-p
+        recovery-free-state-p
+        before-imp-state-agree-p
+        cm-cut-not-taken-p
+        legal-inputp-of-before-state-when-process-uncut
+        good-state-p-of-system-step-when-legal-inputp
+        recovery-free-state-p-preserved-by-checkpoint-body-step)))))
 
 ; Cut-phase consistency over a legal checkpoint-body input sequence.
 (defthm

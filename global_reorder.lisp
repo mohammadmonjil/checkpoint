@@ -21,14 +21,6 @@
 ; SOFTWARE.
 
 (in-package "ACL2")
-
-(include-book "model")
-(include-book "scan")
-(include-book "good_state_inv")
-(include-book "channel_equivalence")
-(include-book "basic")
-(include-book "recovery_inv")
-(include-book "cut_meta_inv")
 (include-book "local_swap")
 ;; RETIRE COMPLETED LOW-LEVEL COMMUTATION PHASE
 
@@ -82,6 +74,8 @@
          (rest inputs))))))
 
 ;; COUNT AFTER-CUT / BEFORE-CUT INVERSIONS
+;; For each after-cut inputs found, determine the total number of
+;; before-cut inputs after it and accumulate them
 
 (defun inversion-count
     (st m inputs)
@@ -136,7 +130,13 @@
      st
      m
      inputs))))
+
+
 ;; SWAP THE FIRST ADJACENT POST/PRE PAIR
+;; scan from left, if an input pair is found where a post input is before a
+;; pre input, then swap them and return the rest of the input unchanged. This
+;; function performs only one swap. The next reorder function applies this
+;; function repeatedly to get the total swapped input.
 
 (defun swap-first-after-before
     (st m inputs)

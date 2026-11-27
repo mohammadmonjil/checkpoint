@@ -211,11 +211,24 @@
       (and (good-proc-p  p  all-ids)
            (good-procs-p (rest ids) procs all-ids)))))
 
+;; (defun good-channel-p (src dst channels ids procs)
+;;   (let ((p (g src procs)))
+;;     (if (memberp dst (nbrs-to p))
+	
+;;         (good-msg-list-p (channel-state src dst channels) ids procs)
+;; 	(equal (channel-state src dst channels) nil))))
+
+
 (defun good-channel-p (src dst channels ids procs)
   (let ((p (g src procs)))
     (if (memberp dst (nbrs-to p))
-        (good-msg-list-p (channel-state src dst channels) ids procs)
-      (equal (channel-state src dst channels) nil))))
+        (and
+         (good-msg-list-p
+          (channel-state src dst channels) ids procs)
+         (true-listp
+          (channel-state src dst channels)))
+	(equal (channel-state src dst channels) nil))))
+
 
 (defun good-channel-row-p (src dsts channels ids procs)
   (if (endp dsts)
@@ -1861,6 +1874,72 @@
 ;; Lift the compute-send preservation theorem from one channel to one row and
 ;; then to the full channel table.
 
+
+(defthm true-listp-of-snoc
+    (true-listp (snoc x e)))
+
+(defthm true-listp-of-setting-channel-src-entry-val
+  (implies
+   (and
+    (true-listp (g src row))
+    (true-listp val))
+   (true-listp
+    (g src (s i val row))))
+  :hints
+  (("Goal"
+    :cases ((equal i src))
+    :do-not-induct t)))
+
+(defthm true-listp-of-setting-channel-entry
+  (implies
+   (and
+    (true-listp (g src (g dst channels)))
+    (true-listp val))
+   (true-listp
+    (g src
+       (g dst
+          (s j
+             (s i val (g j channels))
+             channels)))))
+  :hints
+  (("Goal"
+    :cases ((equal dst j))
+    :do-not-induct t)))
+
+(defthm true-listp-of-one-compute-send-update
+  (implies
+   (true-listp (g src (g dst channels)))
+   (true-listp
+    (g src
+       (g dst
+          (s j
+             (s i
+                (snoc
+                 (g i (g j channels))
+                 (create-compute-message local-state j))
+                (g j channels))
+             channels)))))
+  :hints
+  (("Goal"
+    :in-theory (disable snoc)
+    :do-not-induct t)))
+
+
+(defthm true-listp-of-channel-after-send-compute-message
+  (implies
+   (true-listp (g src (g dst channels)))
+   (true-listp
+    (g src
+       (g dst
+          (send-compute-message
+           local-state i nbrs channels)))))
+  :hints
+  (("Goal"
+    :induct
+    (send-compute-message local-state i nbrs channels)
+    :in-theory (disable snoc))))
+
+
 (defthm good-channel-p-of-send-compute-message
   (implies (and (good-channel-p src dst channels ids procs)
                 (subset nbrs (nbrs-to (g i procs))))
@@ -2433,6 +2512,25 @@
                      (i i)
                      (nbrs nbrs)
                      (channels channels))))))
+
+
+
+
+(defthm true-listp-of-channel-after-send-msg-all-outgoing-channels
+  (implies
+   (true-listp (g src (g dst channels)))
+   (true-listp
+    (g src
+       (g dst
+          (send-msg-all-outgoing-channels
+           msg i nbrs channels)))))
+  :hints
+  (("Goal"
+    :induct
+    (send-msg-all-outgoing-channels msg i nbrs channels)
+    :in-theory (disable snoc))))
+
+
 
 (defthm good-channel-p-of-send-msg-all-outgoing-channels
   (implies
@@ -8227,14 +8325,23 @@
  
 ;; Good spec channels
 
+;; (defun good-spec-channel-p (src dst channels procs)
+;;   ;; If dst is an outgoing neighbor of src, then channel src -> dst must contain only normal messages.
+;;   (if (memberp dst (nbrs-to (g src procs)))
+;;       (good-normal-msg-list-p
+;;        (channel-state src dst channels))
+;;     (equal
+;;      (channel-state src dst channels)
+;;      nil)))
+
 (defun good-spec-channel-p (src dst channels procs)
-  ;; If dst is an outgoing neighbor of src, then channel src -> dst must contain only normal messages.
   (if (memberp dst (nbrs-to (g src procs)))
-      (good-normal-msg-list-p
-       (channel-state src dst channels))
-    (equal
-     (channel-state src dst channels)
-     nil)))
+      (and
+       (good-normal-msg-list-p
+        (channel-state src dst channels))
+       (true-listp
+        (channel-state src dst channels)))
+      (equal (channel-state src dst channels) nil)))
 
 
 (defun good-spec-channel-row-p (src dsts channels procs)
@@ -8835,3 +8942,71 @@
       run-spec)
      (good-spec-state-p
       spec-step)))))
+
+
+
+
+(defthm good-spec-channel-row-p-when-memberp-dst
+  (implies
+   (and
+    (good-spec-channel-row-p src dsts channels procs)
+    (memberp dst dsts))
+   (good-spec-channel-p src dst channels procs))
+  :hints
+  (("Goal"
+    :induct
+    (good-spec-channel-row-p src dsts channels procs)
+    :in-theory (disable good-spec-channel-p))))
+
+
+(defthm good-spec-channels-p-when-memberp-src
+  (implies
+   (and
+    (good-spec-channels-p srcs dsts channels procs)
+    (memberp src srcs))
+   (good-spec-channel-row-p src dsts channels procs))
+  :hints
+  (("Goal"
+    :induct
+    (good-spec-channels-p srcs dsts channels procs)
+    :in-theory (disable good-spec-channel-row-p))))
+
+
+(defthm good-spec-channel-p-when-good-channels-p
+  (implies
+   (and
+    (good-spec-channels-p srcs dsts channels procs)
+    (memberp src srcs)
+    (memberp dst dsts))
+   (good-spec-channel-p src dst channels procs)))
+
+
+
+(defthm true-listp-of-channel-state-when-good-spec-state-p
+  (implies
+   (and
+    (good-spec-state-p spec-st)
+    (memberp src (proc-ids spec-st))
+    (memberp dst (proc-ids spec-st)))
+   (true-listp
+    (channel-state src dst (channels spec-st))))
+  :hints
+  (("Goal"
+    :use
+    ((:instance
+      good-spec-channel-p-when-good-channels-p
+      (srcs (proc-ids spec-st))
+      (dsts (proc-ids spec-st))
+      (channels (channels spec-st))
+      (procs (procs spec-st))))
+    :in-theory
+    (e/d
+     (good-spec-state-p
+      good-spec-channel-p)
+     (good-spec-channels-p
+      good-spec-channel-row-p
+      good-spec-procs-p
+      good-normal-msg-list-p
+      nbrs-from-to-consistent-p
+      nbrs-to-from-consistent-p))
+    :do-not-induct t)))

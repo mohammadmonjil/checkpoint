@@ -23,11 +23,6 @@
 (in-package "ACL2")
 (include-book "model")
 
-(defun current-msg-for-receive (input st)
-  (let* ((i        (pid input))
-         (j        (sender input))
-         (channels (channels st)))
-    (get-msg-from-channel j i channels)))
 
 ;; (defun make-nop-input (input)
 ;;   (update input :ttype :nop))
@@ -350,7 +345,7 @@
                                (+ 1 idx)
                                m))))
 
-(defun scan-until-cut-done (inputs trace cp-start sid initiator)
+(defun scan-until-checkpoint-done-with-index (inputs trace cp-start sid initiator)
   ;; Existing name and argument order are unchanged.
   (let* ((st (nth cp-start trace))
          (m0 (make-cut-meta sid initiator st)))

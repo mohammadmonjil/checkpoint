@@ -1501,3 +1501,12 @@
    (procs st-1)
    (procs st-2))))
 
+
+
+
+
+(defun current-msg-for-receive (input st)
+  (let* ((i        (pid input))
+         (j        (sender input))
+         (channels (channels st)))
+    (get-msg-from-channel j i channels)))
