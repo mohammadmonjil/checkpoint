@@ -4629,6 +4629,27 @@
     ((equal sid (car snapshot-ids))))))
 
 
+;; Every snapshot ID stored by a good process selects a good entry
+;; for that process's incoming neighbors.
+(defthm good-proc-p-implies-good-snapshot-entry-p-for-member
+  (implies
+   (and (good-proc-p p ids)
+        (memberp sid (snapshot-ids p)))
+   (good-snapshot-entry-p
+    (snapshot-entry sid p)
+    (nbrs-from p)))
+  :hints
+  (("Goal"
+    :use
+    ((:instance good-snapshot-entry-p-when-memberp-good-snapshots-p
+                (snapshot-ids (snapshot-ids p))
+                (nbrs-from (nbrs-from p))))
+    :in-theory
+    (disable good-snapshots-p
+             good-snapshot-entry-p
+             good-snapshot-entry-p-when-memberp-good-snapshots-p))))
+
+
 (local-defthm true-listp-of-remove-from-list-local
   (implies
    (true-listp xs)
@@ -9009,4 +9030,120 @@
       good-normal-msg-list-p
       nbrs-from-to-consistent-p
       nbrs-to-from-consistent-p))
+    :do-not-induct t)))
+
+
+(defthm stored-sids-for-initiator-have-smaller-counters-p-when-memberp
+  (implies
+   (and
+    (all-stored-sids-for-initiator-have-smaller-counters-p
+     initiator ids procs)
+    (memberp holder ids))
+   (stored-sids-for-initiator-have-smaller-counters-p
+    initiator
+    (counter (g initiator procs))
+    (snapshot-ids (g holder procs))))
+  :hints
+  (("Goal"
+    :induct
+    (all-stored-sids-for-initiator-have-smaller-counters-p
+     initiator ids procs)
+    :in-theory
+    (disable
+     stored-sids-for-initiator-have-smaller-counters-p))))
+
+
+(defthm all-stored-sids-for-initiator-have-smaller-counters-p-when-memberp
+  (implies
+   (and
+    (all-initiators-stored-sids-have-smaller-counters-p
+     initiators ids procs)
+    (memberp initiator initiators))
+   (all-stored-sids-for-initiator-have-smaller-counters-p
+    initiator ids procs))
+  :hints
+  (("Goal"
+    :induct
+    (all-initiators-stored-sids-have-smaller-counters-p
+     initiators ids procs)
+    :in-theory
+    (disable
+     all-stored-sids-for-initiator-have-smaller-counters-p))))
+
+
+
+(defthm next-checkpoint-sid-not-stored-when-good-state-p
+  (implies
+   (and
+    (good-state-p st)
+    (memberp initiator (proc-ids st))
+    (memberp holder (proc-ids st)))
+   (not
+    (memberp
+     (list initiator
+           (counter (g initiator (procs st))))
+     (snapshot-ids (g holder (procs st))))))
+  :hints
+  (("Goal"
+    :expand ((good-state-p st))
+    :use
+    ((:instance
+      all-stored-sids-for-initiator-have-smaller-counters-p-when-memberp
+      (initiators (proc-ids st))
+      (ids (proc-ids st))
+      (procs (procs st)))
+
+     (:instance
+      stored-sids-for-initiator-have-smaller-counters-p-when-memberp
+      (ids (proc-ids st))
+      (procs (procs st)))
+
+     (:instance
+      stored-sids-for-initiator-have-smaller-counters-p-implies-current-sid-absent
+      (initiator-counter
+       (counter (g initiator (procs st))))
+      (sids
+       (snapshot-ids (g holder (procs st))))))
+
+    :in-theory
+    (disable
+     good-state-p
+     all-initiators-stored-sids-have-smaller-counters-p
+     all-stored-sids-for-initiator-have-smaller-counters-p
+     stored-sids-for-initiator-have-smaller-counters-p
+
+     all-stored-sids-for-initiator-have-smaller-counters-p-when-memberp
+     stored-sids-for-initiator-have-smaller-counters-p-when-memberp
+     stored-sids-for-initiator-have-smaller-counters-p-implies-current-sid-absent
+
+     good-procs-p
+     good-channels-p
+     nbrs-from-to-consistent-p
+     nbrs-to-from-consistent-p)
+    :do-not-induct t)))
+
+
+
+(defthm stored-sid-different-from-next-checkpoint-sid
+  (implies
+   (and
+    (good-state-p st)
+    (memberp i (proc-ids st))
+    (memberp sid
+             (snapshot-ids (g i (procs st)))))
+   (not
+    (equal sid
+           (list i
+                 (counter (g i (procs st)))))))
+  :hints
+  (("Goal"
+    :use
+    ((:instance
+      next-checkpoint-sid-not-stored-when-good-state-p
+      (initiator i)
+      (holder i)))
+    :in-theory
+    (disable
+     good-state-p
+     next-checkpoint-sid-not-stored-when-good-state-p)
     :do-not-induct t)))

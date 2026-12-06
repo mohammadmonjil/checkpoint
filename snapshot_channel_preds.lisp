@@ -305,6 +305,217 @@
      (equal (memberp x (remove1-equal y xs))
             (memberp x xs)))))
 
+;; Removing Y preserves membership of every distinct member X.
+(local
+ (defthm snapshot-memberp-after-remove1-of-different-member
+   (implies (and (memberp x xs)
+                 (not (equal x y)))
+            (memberp x (remove1-equal y xs)))
+   :hints
+   (("Goal" :induct (remove1-equal y xs)))))
+
+
+;; Appending the target marker puts it in the queue.
+;; A marker already in the queue also survives an append.
+(local
+ (defthm snapshot-marker-present-after-snoc
+   (implies
+    (or (target-marker-msg-p sid msg)
+        (marker-for-sid-in-channel-p sid queue))
+    (marker-for-sid-in-channel-p sid (snoc queue msg)))
+   :hints
+   (("Goal"
+     :induct (snoc queue msg)))))
+
+;; Broadcasting the target marker puts it on every listed outgoing
+;; channel. A target marker already on the observed channel survives.
+(local
+ (defthm snapshot-marker-present-after-broadcast
+   (implies
+    (or (and (memberp dst nbrs)
+             (target-marker-msg-p sid msg))
+        (marker-for-sid-in-channel-p
+         sid (g src (g dst channels))))
+    (marker-for-sid-in-channel-p
+     sid
+     (g src
+        (g dst
+           (send-msg-all-outgoing-channels msg src nbrs channels)))))
+   :hints
+   (("Goal"
+     :induct (send-msg-all-outgoing-channels msg src nbrs channels)
+     :in-theory (disable marker-for-sid-in-channel-p
+                         target-marker-msg-p
+                         snoc)))))
+
+;; If removing SRC from the uncut list removes J, then J is SRC.
+;; Since J is an incoming neighbor of I, broadcasting the target
+;; marker from SRC places it on J -> I, for any starting channel table.
+(local
+ (defthm target-marker-present-after-broadcast-from-newly-cut-process
+   (implies
+    (and (good-state-p st)
+         (memberp i (proc-ids st))
+         (memberp j (nbrs-from (g i (procs st))))
+         (memberp j (cm-cut-not-taken m))
+         (not (memberp j
+                       (remove1-equal src (cm-cut-not-taken m))))
+         (equal (g :msg-type msg) :marker)
+         (equal (g :sid msg) (cm-sid m)))
+    (marker-for-sid-in-channel-p
+     (cm-sid m)
+     (g j
+        (g i
+           (send-msg-all-outgoing-channels
+            msg src (nbrs-to (g src (procs st))) chs)))))
+   :hints
+   (("Goal"
+     :do-not-induct t
+     :use
+     ((:instance memberp-and-not-memberp-remove1-equal-implies-equal
+                 (x j)
+                 (y src)
+                 (xs (cm-cut-not-taken m)))
+      (:instance incoming-nbr-memberp-proc-ids-when-good-state-p
+                 (st st)
+                 (i i)
+                 (incoming-nbr j))
+      (:instance nbrs-from-implies-nbrs-to-when-good-state-p
+                 (st st)
+                 (i i)
+                 (j j))
+      (:instance marker-present-after-target-broadcast-to-member
+                 (target-sid (cm-sid m))
+                 (msg msg)
+                 (src src)
+                 (dst i)
+                 (nbrs (nbrs-to (g src (procs st))))
+                 (channels chs)))
+     :in-theory
+     (disable good-state-p
+              cm-cut-not-taken
+              memberp
+              remove1-equal
+              send-msg-all-outgoing-channels
+              marker-for-sid-in-channel-p)))))
+
+;; If J -> I has no target marker, removing a message and then
+;; broadcasting to a duplicate-free neighbor list leaves at most
+;; one target marker on J -> I.
+(local
+ (defthm at-most-one-target-marker-after-remove-then-broadcast
+   (implies
+    (and (uniquep nbrs)
+         (not (marker-for-sid-in-channel-p
+               target-sid
+               (g j (g i channels)))))
+    (at-most-one-target-marker-p
+     target-sid
+     (g j
+        (g i
+           (send-msg-all-outgoing-channels
+            msg source nbrs
+            (remove-message-from-channel
+             sender receiver channels))))))
+   :hints
+   (("Goal"
+     :do-not-induct t
+     :use
+     (target-marker-absent-after-remove-message
+      (:instance at-most-one-target-marker-after-broadcast-from-absent
+                 (channels
+                  (remove-message-from-channel sender receiver channels))))
+     :in-theory
+     (disable at-most-one-target-marker-p
+              marker-for-sid-in-channel-p
+              send-msg-all-outgoing-channels
+              remove-message-from-channel
+              uniquep)))))
+
+
+;; A channel whose head is a marker for SID contains a marker for SID.
+(local
+ (defthm target-marker-present-when-channel-head-matches
+   (implies
+    (and (consp queue)
+         (equal (g :msg-type (car queue)) :marker)
+         (equal (g :sid (car queue)) sid))
+    (marker-for-sid-in-channel-p sid queue))
+   :rule-classes nil
+   :hints
+   (("Goal"
+     :do-not-induct t
+     :expand ((marker-for-sid-in-channel-p sid queue))))))
+
+;; When PID takes its cut, its new waiting row contains every incoming
+;; neighbor except the sender of the first marker. If J -> I had no
+;; target marker, J could not have sent that first marker to I.
+(local
+ (defthm memberp-of-waiting-row-after-first-target-marker
+   (let ((received (g sender (g pid channels))))
+     (implies
+      (and (equal i pid)
+           (memberp j (g :nbrs-from (g i ps)))
+           (or (not (equal j sender))
+               (and (consp received)
+                    (equal (g :msg-type (car received)) :marker)
+                    (equal (g :sid (car received)) sid)
+                    (not (marker-for-sid-in-channel-p
+                          sid (g j (g i channels)))))))
+      (memberp
+       j
+       (g i
+          (s pid
+             (remove1-equal sender (g :nbrs-from (g pid ps)))
+             waiting)))))
+   :rule-classes nil
+   :hints
+   (("Subgoal 2"
+ :expand
+ ((marker-for-sid-in-channel-p
+   (g :sid (car (g j (g i channels))))
+   (g j (g i channels)))))
+    ("Goal"
+     :cases ((equal j sender))
+     :use
+     ((:instance target-marker-present-when-channel-head-matches
+                 (queue (g sender (g pid channels))))
+      (:instance snapshot-memberp-after-remove1-of-different-member
+                 (x j)
+                 (y sender)
+                 (xs (g :nbrs-from (g pid ps)))))
+     :in-theory
+     (disable marker-for-sid-in-channel-p
+              remove1-equal
+              memberp)))))
+
+
+;; Removing SENDER from PID's waiting row preserves membership of
+;; every other sender J, whichever row I is observed.
+(local
+ (defthm memberp-of-waiting-row-after-removing-different-sender
+   (implies
+    (not (equal j sender))
+    (equal
+     (memberp j
+              (g i
+                 (s pid
+                    (remove1-equal sender (g pid waiting))
+                    waiting)))
+     (memberp j (g i waiting))))
+   :hints
+   (("Goal"
+     :cases ((equal i pid))
+     :in-theory (disable memberp remove1-equal)))))
+
+(local
+ (defthm memberp-of-remove1-equal-different-sender-value
+   (implies
+    (not (equal j sender))
+    (equal (memberp j (remove1-equal sender xs))
+           (memberp j xs)))
+   :hints
+   (("Goal" :induct (remove1-equal sender xs)))))
 
 
 (defthm one-channel-cut-phase-consistent-p-preserved-by-one-step
@@ -323,208 +534,39 @@
     j i
     (process-cut-step input st m)
     (system-step st input)))
-  :hints
-  (("Subgoal 2.2.2"
-    :use
-    ((:instance memberp-and-not-memberp-remove1-equal-implies-equal
-                (x j)
-                (y (g :pid input))
-                (xs (cm-cut-not-taken m)))
-     (:instance nbrs-from-implies-nbrs-to-when-good-state-p
-                (st st) (i i) (j j))))
+ :hints
+ (("Goal"
+   :use ((:instance good-state-p-implies-uniquep-nbrs-to
+                 (st st)
+                 (k (pid input)))
+	 (:instance memberp-and-not-memberp-remove1-equal-implies-equal
+           (x i)
+           (y (g :pid input))
+           (xs (cm-cut-not-taken m)))
 
-   ("Subgoal 6.2.1.1'"
-    :use
-    ((:instance memberp-and-not-memberp-remove1-equal-implies-equal
-                (x i)
-                (y (g :pid input))
-                (xs (cm-cut-not-taken m)))))
-
-   ("Subgoal 6.2.1.3"
-    :use
-    ((:instance memberp-and-not-memberp-remove1-equal-implies-equal
-                (x i)
-                (y (g :pid input))
-                (xs (cm-cut-not-taken m)))
-     (:instance memberp-and-not-memberp-remove1-equal-implies-equal
-                (x j)
-                (y (g :pid input))
-                (xs (cm-cut-not-taken m)))
-     (:instance nbrs-from-implies-nbrs-to-when-good-state-p
-                (st st) (i i) (j j))
-     (:instance marker-present-after-target-broadcast-to-member
-                (target-sid (g :sid m))
-                (msg
-                 (create-marker-message
-                  (g :local-state
-                     (g (g :pid input) (g :procs st)))
-                  (g :sid m)))
-                (src (g :pid input))
-                (dst i)
-                (nbrs
-                 (g :nbrs-to
-                    (g (g :pid input) (g :procs st))))
-                (channels (g :channels st)))))
-
-   ("Subgoal 6.2.2.2"
-    :use
-    ((:instance memberp-and-not-memberp-remove1-equal-implies-equal
-                (x j)
-                (y (g :pid input))
-                (xs (cm-cut-not-taken m)))
-     (:instance nbrs-from-implies-nbrs-to-when-good-state-p
-                (st st) (i i) (j j))
-     (:instance marker-present-after-target-broadcast-to-member
-                (target-sid (g :sid m))
-                (msg
-                 (create-marker-message
-                  (g :local-state
-                     (g (g :pid input) (g :procs st)))
-                  (g :sid m)))
-                (src (g :pid input))
-                (dst i)
-                (nbrs
-                 (g :nbrs-to
-                    (g (g :pid input) (g :procs st))))
-                (channels (g :channels st)))))
-
-   ("Subgoal 6.4'"
-    :use
-    ((:instance memberp-and-not-memberp-remove1-equal-implies-equal
-                (x i)
-                (y (g :pid input))
-                (xs (cm-cut-not-taken m)))))
-
-   ("Subgoal 12.2.3'"
-    :cases ((equal i (g :pid input))))
-
-   ("Subgoal 12.4.3'"
-    :cases ((equal i (g :pid input))))
-
-   ("Subgoal 14.2.2"
-    :use
-    ((:instance memberp-and-not-memberp-remove1-equal-implies-equal
-                (x j)
-                (y (g :pid input))
-                (xs (cm-cut-not-taken m)))
-     (:instance incoming-nbr-memberp-proc-ids-when-good-state-p
-                (st st)
-                (i i)
-                (incoming-nbr j))
-     (:instance nbrs-from-implies-nbrs-to-when-good-state-p
-                (st st) (i i) (j j))
-     (:instance marker-present-after-target-broadcast-to-member
-                (target-sid (g :sid m))
-                (msg
-                 (car
-                  (g (g :sender input)
-                     (g (g :pid input) (g :channels st)))))
-                (src (g :pid input))
-                (dst i)
-                (nbrs
-                 (g :nbrs-to
-                    (g (g :pid input) (g :procs st))))
-                (channels
-                 (remove-message-from-channel
-                  (g :sender input)
-                  (g :pid input)
-                  (g :channels st))))))
-
-   ("Subgoal 24.2.1'"
-    :use
-    ((:instance memberp-and-not-memberp-remove1-equal-implies-equal
-                (x i)
-                (y (g :pid input))
-                (xs (cm-cut-not-taken m)))))
-
-   ("Subgoal 24.2.3'"
-    :use
-    ((:instance incoming-nbr-memberp-proc-ids-when-good-state-p
-                (i i)
-                (incoming-nbr (pid input)))
-     (:instance good-state-p-implies-uniquep-nbrs-to
-                (k (pid input)))
-     (:instance target-marker-absent-after-remove-message
-                (target-sid (cm-sid m))
-                (j (pid input))
-                (i i)
-                (sender (pid input))
-                (receiver (pid input))
-                (channels (channels st)))
-     (:instance at-most-one-target-marker-after-broadcast-from-absent
-                (target-sid (cm-sid m))
-                (j (pid input))
-                (i i)
-                (msg
-                 (first
-                  (channel-state
-                   (pid input) (pid input) (channels st))))
-                (source (pid input))
-                (nbrs
-                 (nbrs-to (g (pid input) (procs st))))
-                (channels
-                 (remove-message-from-channel
-                  (pid input) (pid input) (channels st))))))
-
-   ("Subgoal 24.2.2'"
-    :use
-    ((:instance memberp-and-not-memberp-remove1-equal-implies-equal
-                (x i)
-                (y (g :pid input))
-                (xs (cm-cut-not-taken m)))))
-
-   ("Subgoal 24.2.4"
-    :use
-    ((:instance memberp-and-not-memberp-remove1-equal-implies-equal
-                (x i)
-                (y (pid input))
-                (xs (cm-cut-not-taken m)))))
-
-   ("Subgoal 24.2"
-    :use
-    ((:instance memberp-and-not-memberp-remove1-equal-implies-equal
-                (x j)
-                (y (pid input))
-                (xs (cm-cut-not-taken m)))
-     (:instance incoming-nbr-memberp-proc-ids-when-good-state-p
-                (i i)
-                (incoming-nbr j))
-     (:instance memberp-of-remove1-equal-when-different
-                (x j)
-                (y (sender input))
-                (xs (nbrs-from (g i (procs st)))))
-     (:instance nbrs-from-implies-nbrs-to-when-good-state-p
-                (i i)
-                (j j))))
-
-   ("Subgoal 24.4.5"
-    :use
-    ((:instance memberp-and-not-memberp-remove1-equal-implies-equal
-                (x i)
-                (y (pid input))
-                (xs (cm-cut-not-taken m)))
-     (:instance memberp-of-remove1-equal-when-different
-                (x j)
-                (y (sender input))
-                (xs (nbrs-from (g i (procs st)))))))
-
-   ("Goal"
-    :in-theory
-    (disable good-state-p
-             good-cut-meta-p
-             get-msg-from-channel
-             remove-message-from-channel
-             create-marker-message
-             cut-meta-imp-consistent-p
-             recovery-free-state-p
-             cm-cut-not-taken
-             make-snapshot-entry
-             update-proc-for-first-marker-msg
-             update-proc-for-non-first-marker-msg
-             append-singleton-equal-snoc
-             update-proc-for-normal-msg-core))))
-
-
+(:instance memberp-of-waiting-row-after-first-target-marker
+           (pid (g :pid input))
+           (sender (g :sender input))
+           (ps (g :procs st))
+           (channels (g :channels st))
+           (waiting (g :waiting-marker-from m))
+           (sid (g :sid m))))
+   
+  :in-theory
+  (disable good-state-p
+           good-cut-meta-p
+           cut-meta-imp-consistent-p
+           recovery-free-state-p
+           cm-cut-not-taken
+           get-msg-from-channel
+           remove-message-from-channel
+           send-msg-all-outgoing-channels
+           create-marker-message
+           make-snapshot-entry
+           update-proc-for-first-marker-msg
+           update-proc-for-non-first-marker-msg
+           update-proc-for-normal-msg-core
+           append-singleton-equal-snoc))))
 
 
 (local

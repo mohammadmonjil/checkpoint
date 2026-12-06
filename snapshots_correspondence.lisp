@@ -1,5 +1,5 @@
 (in-package "ACL2")
-(include-book "snapshot_local_inv")
+(include-book "snapshot_inv_preserved")
 
 
 
@@ -1007,6 +1007,17 @@
   (("Goal"
     :induct (channel-before-target-marker target-sid channel))))
 
+;; If the channel contains no marker for TARGET-SID, it satisfies
+;; the at-most-one-marker condition for that checkpoint.
+(local-defthm at-most-one-target-marker-p-when-absent
+  (implies
+   (not (marker-for-sid-in-channel-p target-sid channel))
+   (at-most-one-target-marker-p target-sid channel))
+  :hints
+  (("Goal"
+    :induct (marker-for-sid-in-channel-p target-sid channel)))
+  :rule-classes nil)
+
 ;; Establish snapshot-message equality, cut-phase consistency, and uncut
 ;; channel agreement before the first input. Both execution states are ST,
 ;; no target messages have been recorded, and freshness excludes a target
@@ -1391,6 +1402,49 @@
              snapshot-checkpoint-segment-final-meta-is-complete
              snapshot-checkpoint-segment-before-state))))
 
+
+(defthm checkpoint-segment-final-state-and-meta-facts
+  (implies
+   (checkpoint-start-end-segment-p st input-seg)
+   (let ((m   (checkpoint-segment-meta st input-seg))
+         (end (run-imp st input-seg)))
+     (and (good-state-p end)
+          (good-cut-meta-p m)
+          (cut-meta-imp-consistent-p m end)
+          (checkpoint-collection-complete-p m))))
+  :rule-classes nil
+  :hints
+  (("Goal"
+    :do-not-induct t
+    :use
+    (snapshot-checkpoint-segment-initial-invariants
+     snapshot-checkpoint-segment-inputs-are-body-inputs
+     snapshot-checkpoint-segment-meta-equals-process-cut-segment
+     snapshot-checkpoint-segment-final-meta-is-complete
+     (:instance good-state-p-of-run-imp-when-legal-input-sequencep
+                (inputs input-seg))
+     (:instance good-cut-meta-p-over-process-cut-segment
+                (inputs input-seg)
+                (m (checkpoint-segment-initial-meta st input-seg)))
+     (:instance cut-meta-imp-consistent-p-over-process-cut-segment
+                (inputs input-seg)
+                (m (checkpoint-segment-initial-meta st input-seg))))
+    :in-theory
+    (disable checkpoint-segment-meta
+             checkpoint-segment-initial-meta
+             checkpoint-collection-complete-p
+             checkpoint-completes-at-segment-end-p
+             good-state-p
+             good-cut-meta-p
+             cut-meta-imp-consistent-p
+             legal-input-sequencep
+             recovery-free-state-p
+             cl-checkpoint-body-inputs-p
+             process-cut-segment
+             run-imp))))
+
+
+
 ;; Extract the channel-message part of the combined segment theorem.
 (defthm checkpoint-start-end-segment-channel-snapshot-correspondence
   (implies
@@ -1428,5 +1482,54 @@
              all-processes-local-snapshot-correspondence
              checkpoint-segment-meta checkpoint-segment-before-cut-inputs
              run-imp))))
+
+
+;; The following three theroems are aliases of earlier local theorems needed
+;; later.
+
+;; At the start of a checkpoint segment, the initial cut metadata
+;; satisfies the two metadata hypotheses of the replay-count run theorem.
+(defthm checkpoint-segment-initial-meta-good-and-consistent
+  (implies
+   (checkpoint-start-end-segment-p st input-seg)
+   (let ((m (checkpoint-segment-initial-meta st input-seg)))
+     (and (good-cut-meta-p m)
+          (cut-meta-imp-consistent-p m st))))
+  :rule-classes nil
+  :hints
+  (("Goal"
+    :use snapshot-checkpoint-segment-initial-invariants
+    :in-theory
+    (disable checkpoint-start-end-segment-p
+             checkpoint-segment-initial-meta
+             good-cut-meta-p
+             cut-meta-imp-consistent-p))))
+
+;; Every input in a checkpoint start-to-end segment, including the
+;; leading :start-checkpoint, satisfies the checkpoint-body restriction.
+(defthm checkpoint-start-end-segment-implies-body-inputs-p
+  (implies
+   (checkpoint-start-end-segment-p st input-seg)
+   (cl-checkpoint-body-inputs-p input-seg))
+  :rule-classes nil
+  :hints
+  (("Goal"
+    :by snapshot-checkpoint-segment-inputs-are-body-inputs)))
+
+;; When checkpoint collection completes at the segment boundary,
+;; the scanner returns the metadata obtained by processing the entire
+;; segment from its initial cut metadata.
+(defthm checkpoint-start-end-segment-meta-equals-process-cut-segment
+  (implies
+   (checkpoint-start-end-segment-p st input-seg)
+   (equal
+    (checkpoint-segment-meta st input-seg)
+    (process-cut-segment
+     input-seg st
+     (checkpoint-segment-initial-meta st input-seg))))
+  :rule-classes nil
+  :hints
+  (("Goal"
+    :by snapshot-checkpoint-segment-meta-equals-process-cut-segment)))
 
 ) ; end checkpoint-segment correspondence

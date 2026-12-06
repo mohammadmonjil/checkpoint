@@ -109,6 +109,8 @@
 ;; While the channel is open, these are the normal messages before
 ;; the target marker.  After I receives the marker from INCOMING-NBR,
 ;; no messages remain to be recorded for this channel.
+;; Also, before i has taken its cut, this should return nil
+
 (defun remaining-before-cut-channel-msgs
     (incoming-nbr i m imp-st)
   (if (or
@@ -3681,6 +3683,7 @@
      before-cut-state-from-meta))))
 
 
+
 ;; We will lift the result from one process to all processes
 ;; To do that we need to define more functions
 
@@ -3837,3 +3840,639 @@
 
 ;; Our next target to prove that the required conditions
 ;; for the snapshot invariant are preserved with one system step
+
+
+
+;; We need another thing, that is the number of recorded messages
+;; in the snapshots for each incoming channel, is the same as number of
+;; receive inputs stored for each channel in the cut meta data. This will
+;; prove that the receive inputs all will remain legal. And after executing
+;; all the receive inputs, all channels will be empty. This is probably the
+;; easier route.
+
+
+
+(local
+ (defthm replay-count-len-of-snoc
+   (equal (len (snoc xs x))
+          (1+ (len xs)))
+   :hints (("Goal"
+            :induct (snoc xs x)
+            :in-theory (enable snoc)))))
+
+
+(local
+ (defthm replay-count-len-of-append-singleton
+   (equal (len (append xs (list x)))
+          (+ 1 (len xs)))
+   :hints
+   (("Goal"
+     :induct (len xs)
+     :in-theory
+     (e/d (len binary-append)
+          (append-singleton-equal-snoc))))))
+
+
+(local
+ (defthm channel-snapshot-of-normal-receive-for-observed-sender
+   (let* ((p   (g i (procs st)))
+          (sid (cm-sid m))
+          (old (g j (snapshot-channel-snapshots
+                     (snapshot-entry sid p))))
+          (new (g j (snapshot-channel-snapshots
+                     (snapshot-entry
+                      sid
+                      (update-proc-for-normal-msg-core p sender msg))))))
+     (implies
+      (and (good-state-p st)
+           (cut-meta-imp-consistent-p m st)
+           (memberp i (proc-ids st))
+           (not (cm-cut-not-taken-p m i)))
+      (equal new
+             (if (and (equal j sender)
+                      (memberp sender (cm-waiting-marker-for m i)))
+                 (snoc old msg)
+               old))))
+   :hints
+   (("Goal"
+     :do-not-induct t
+     :cases ((equal j sender))
+     :use
+     ((:instance channel-snapshot-of-update-proc-for-normal-msg-core-when-recording
+                 (j sender))
+      (:instance closed-channel-snapshot-of-update-proc-for-normal-msg-core
+                 (incoming-nbr sender))
+      (:instance other-channel-snapshot-of-update-proc-for-normal-msg-core
+                 (target-sid (cm-sid m))
+                 (p (g i (procs st)))
+                 (incoming-nbr j)
+                 (j sender)))
+     :in-theory
+     (e/d (cm-cut-not-taken-p cm-waiting-marker-for)
+          (update-proc-for-normal-msg-core
+           good-state-p
+           cut-meta-imp-consistent-p
+           cm-cut-not-taken))))))
+
+
+(local
+ (defthm replay-proc-lookup-after-normal-receive
+   (equal
+    (g i
+       (s receiver
+          (update-proc-for-normal-msg-core
+           (g receiver procs) sender msg)
+          procs))
+    (if (equal i receiver)
+        (update-proc-for-normal-msg-core
+         (g receiver procs) sender msg)
+      (g i procs)))
+   :hints
+   (("Goal"
+     :cases ((equal i receiver))
+     :in-theory (disable update-proc-for-normal-msg-core)))))
+
+
+(local
+ (defthm replay-memberp-of-remove1-equal-when-different
+   (implies (not (equal x y))
+            (equal (memberp x (remove1-equal y xs))
+                   (memberp x xs)))
+   :hints (("Goal"
+            :induct (remove1-equal y xs)))))
+
+
+
+(local
+ (defthm replay-legal-receive-head-not-recovery
+   (implies
+    (and (recovery-free-state-p st)
+         (equal (ttype input) :receive)
+         (legal-inputp st input))
+    (not (equal (msg-type
+                 (get-msg-from-channel
+                  (sender input) (pid input) (channels st)))
+                :recovery)))
+   :hints
+   (("Goal"
+     :use
+     ((:instance recovery-free-state-p-implies-get-msg-not-recovery
+                 (st st)
+                 (incoming-nbr (sender input))
+                 (i (pid input))))
+     :in-theory
+     (disable recovery-free-state-p
+              get-msg-from-channel
+              recovery-free-state-p-implies-get-msg-not-recovery)))))
+
+
+(local
+ (defthm replay-snapshots-of-recovery-process-update
+   (equal
+    (g :snapshots
+       (g i
+          (s receiver
+             (s :local-state new-local
+                (s :proc-status new-status
+                   (s :waiting-recovery-from new-waiting
+                      (g receiver procs))))
+             procs)))
+    (g :snapshots (g i procs)))
+   :hints
+   (("Goal"
+     :cases ((equal i receiver))))))
+
+(local
+ (defthm snapshots-of-process-table-write-when-preserved
+   (implies
+    (equal (g :snapshots new-proc)
+           (g :snapshots (g receiver procs)))
+    (equal (g :snapshots
+              (g i (s receiver new-proc procs)))
+           (g :snapshots (g i procs))))
+   :hints
+   (("Goal"
+     :cases ((equal i receiver))))))
+
+
+(local
+ (defthm snapshot-entry-of-process-table-write-when-preserved
+   (implies
+    (equal (g target-sid (g :snapshots new-proc))
+           (g target-sid (g :snapshots (g receiver procs))))
+    (equal (g target-sid
+              (g :snapshots (g i (s receiver new-proc procs))))
+           (g target-sid
+              (g :snapshots (g i procs)))))
+   :hints
+   (("Goal"
+     :cases ((equal i receiver))))))
+
+(local
+ (defthm channel-snapshots-of-process-table-write-when-preserved
+   (implies
+    (equal (g :channel-snapshots
+              (g sid (g :snapshots new-proc)))
+           (g :channel-snapshots
+              (g sid (g :snapshots (g receiver procs)))))
+    (equal (g :channel-snapshots
+              (g sid
+                 (g :snapshots
+                    (g i (s receiver new-proc procs)))))
+           (g :channel-snapshots
+              (g sid (g :snapshots (g i procs))))))
+   :hints
+   (("Goal"
+     :cases ((equal i receiver))))))
+
+
+(defthm one-channel-replay-input-count-consistent-p-preserved-by-step
+  (implies
+   (and
+    (good-state-p imp-st)
+    (good-cut-meta-p m)
+    (cut-meta-imp-consistent-p m imp-st)
+    (recovery-free-state-p imp-st)
+    (cl-checkpoint-body-input-p input)
+    (legal-inputp imp-st input)
+
+    (memberp i (proc-ids imp-st))
+    (memberp j (nbrs-from (g i (procs imp-st))))
+
+    (equal
+     (len (recorded-channel-msgs j i m imp-st))
+     (len (cm-after-cut-receives-get m i j))))
+
+   (let* ((m-next
+           (process-cut-step input imp-st m))
+          (imp-st-next
+           (system-step imp-st input)))
+
+     (equal
+      (len (recorded-channel-msgs
+            j i m-next imp-st-next))
+      (len (cm-after-cut-receives-get m-next i j)))))
+  :hints
+(("Goal"
+  :do-not-induct t
+
+  :cases
+  ((equal i (pid input))
+   (equal j (sender input)))
+
+  :use ((:instance memberp-and-not-memberp-remove1-equal-implies-equal
+                 (x i)
+                 (y (pid input))
+                 (xs (cm-cut-not-taken m))))
+
+
+  :in-theory
+  (disable
+   good-state-p
+    good-cut-meta-p
+    cut-meta-imp-consistent-p
+    recovery-free-state-p
+    cm-cut-not-taken
+        get-msg-from-channel
+    get-msg-from-channel
+    remove-message-from-channel
+    make-snapshot-entry
+    update-proc-for-first-marker-msg
+    update-proc-for-non-first-marker-msg
+    update-proc-for-normal-msg-core
+    append-singleton-equal-snoc
+    ))))
+
+
+;; We have proven, that len is equal for one incoming channel
+;; Now, lets lift it to process level, then to state level
+;; predicates.
+
+
+(defun one-process-replay-input-count-consistent-p
+    (i nbrs-from channel-snaps cm-meta)
+  (if (endp nbrs-from)
+      t
+    (and
+     (equal
+      (len (g (first nbrs-from) channel-snaps))
+      (len (cm-after-cut-receives-get
+            cm-meta i (first nbrs-from))))
+
+     (one-process-replay-input-count-consistent-p
+      i (rest nbrs-from) channel-snaps cm-meta))))
+
+
+
+(defun replay-count-channel-snaps (i m imp-st)
+  (if (cm-cut-not-taken-p m i)
+      nil
+    (snapshot-channel-snapshots
+     (snapshot-entry (cm-sid m)
+                     (g i (procs imp-st))))))
+
+
+
+(defthm lookup-replay-count-channel-snaps
+  (equal (g j (replay-count-channel-snaps i m imp-st))
+         (recorded-channel-msgs j i m imp-st)))
+
+;; Instantiate your existing predicate with this process's actual
+;; incoming neighbors and the target snapshot's channel records.
+(defun replay-input-count-consistent-for-proc-p (i m imp-st)
+  (one-process-replay-input-count-consistent-p
+   i
+   (nbrs-from (g i (procs imp-st)))
+   (replay-count-channel-snaps i m imp-st)
+   m))
+
+(defun processes-replay-input-count-consistent-p (ids m imp-st)
+  (if (endp ids)
+      t
+    (and (replay-input-count-consistent-for-proc-p
+          (first ids) m imp-st)
+         (processes-replay-input-count-consistent-p
+          (rest ids) m imp-st))))
+
+(defun all-processes-replay-input-count-consistent-p (m imp-st)
+  (processes-replay-input-count-consistent-p
+   (proc-ids imp-st) m imp-st))
+
+
+
+(local
+ (defthm replay-input-count-preserved-for-neighbor-subset
+   (implies
+    (and (good-state-p imp-st)
+         (good-cut-meta-p m)
+         (cut-meta-imp-consistent-p m imp-st)
+         (recovery-free-state-p imp-st)
+         (cl-checkpoint-body-input-p input)
+         (legal-inputp imp-st input)
+         (memberp i (proc-ids imp-st))
+         (subset nbrs (nbrs-from (g i (procs imp-st))))
+         (one-process-replay-input-count-consistent-p
+          i nbrs (replay-count-channel-snaps i m imp-st) m))
+    (let ((m-next (process-cut-step input imp-st m))
+          (st-next (system-step imp-st input)))
+      (one-process-replay-input-count-consistent-p
+       i nbrs (replay-count-channel-snaps i m-next st-next) m-next)))
+   :rule-classes nil
+   :hints
+   (("Goal"
+     :induct (len nbrs)
+     :in-theory
+     (disable good-state-p good-cut-meta-p cut-meta-imp-consistent-p
+              recovery-free-state-p cl-checkpoint-body-input-p legal-inputp
+              process-cut-step system-step
+              replay-count-channel-snaps recorded-channel-msgs
+              cm-after-cut-receives-get))
+    ("Subgoal *1/2"
+     :use
+     ((:instance
+       one-channel-replay-input-count-consistent-p-preserved-by-step
+       (j (first nbrs))))))))
+
+(defthm one-process-replay-input-count-consistent-p-preserved-by-step
+  (implies
+   (and (good-state-p imp-st)
+        (good-cut-meta-p m)
+        (cut-meta-imp-consistent-p m imp-st)
+        (recovery-free-state-p imp-st)
+        (cl-checkpoint-body-input-p input)
+        (legal-inputp imp-st input)
+        (memberp i (proc-ids imp-st))
+        (replay-input-count-consistent-for-proc-p i m imp-st))
+   (replay-input-count-consistent-for-proc-p
+    i
+    (process-cut-step input imp-st m)
+    (system-step imp-st input)))
+  :hints
+  (("Goal"
+    :use
+    ((:instance replay-input-count-preserved-for-neighbor-subset
+                (nbrs (nbrs-from (g i (procs imp-st))))))
+    :in-theory
+    (disable good-state-p good-cut-meta-p cut-meta-imp-consistent-p
+             recovery-free-state-p cl-checkpoint-body-input-p legal-inputp
+             process-cut-step system-step
+             one-process-replay-input-count-consistent-p
+             replay-count-channel-snaps))))
+
+
+(local
+ (defthm replay-input-count-preserved-for-process-subset
+   (implies
+    (and (good-state-p imp-st)
+         (good-cut-meta-p m)
+         (cut-meta-imp-consistent-p m imp-st)
+         (recovery-free-state-p imp-st)
+         (cl-checkpoint-body-input-p input)
+         (legal-inputp imp-st input)
+         (subset ids (proc-ids imp-st))
+         (processes-replay-input-count-consistent-p ids m imp-st))
+    (processes-replay-input-count-consistent-p
+     ids
+     (process-cut-step input imp-st m)
+     (system-step imp-st input)))
+   :rule-classes nil
+   :hints
+   (("Goal"
+     :induct (len ids)
+     :in-theory
+     (disable good-state-p good-cut-meta-p cut-meta-imp-consistent-p
+              recovery-free-state-p cl-checkpoint-body-input-p legal-inputp
+              process-cut-step system-step
+              replay-input-count-consistent-for-proc-p))
+    ("Subgoal *1/2"
+     :use
+     ((:instance
+       one-process-replay-input-count-consistent-p-preserved-by-step
+       (i (first ids))))))))
+
+(defthm all-processes-replay-input-count-consistent-p-preserved-by-step
+  (implies
+   (and (good-state-p imp-st)
+        (good-cut-meta-p m)
+        (cut-meta-imp-consistent-p m imp-st)
+        (recovery-free-state-p imp-st)
+        (cl-checkpoint-body-input-p input)
+        (legal-inputp imp-st input)
+        (all-processes-replay-input-count-consistent-p m imp-st))
+   (all-processes-replay-input-count-consistent-p
+    (process-cut-step input imp-st m)
+    (system-step imp-st input)))
+  :hints
+  (("Goal"
+    :use
+    ((:instance replay-input-count-preserved-for-process-subset
+                (ids (proc-ids imp-st))))
+    :in-theory
+    (disable good-state-p good-cut-meta-p cut-meta-imp-consistent-p
+             recovery-free-state-p cl-checkpoint-body-input-p legal-inputp
+             process-cut-step system-step
+             processes-replay-input-count-consistent-p))))
+
+
+
+
+(defthm one-process-replay-input-count-consistent-p-preserved-by-run-imp
+  (implies
+   (and (good-state-p imp-st)
+        (good-cut-meta-p m)
+        (cut-meta-imp-consistent-p m imp-st)
+        (recovery-free-state-p imp-st)
+        (cl-checkpoint-body-inputs-p inputs)
+        (legal-input-sequencep imp-st inputs)
+        (memberp i (proc-ids imp-st))
+        (replay-input-count-consistent-for-proc-p i m imp-st))
+   (let ((m-final  (process-cut-segment inputs imp-st m))
+         (st-final (run-imp imp-st inputs)))
+     (replay-input-count-consistent-for-proc-p i m-final st-final)))
+  :hints
+  (("Goal"
+    :induct (process-cut-segment inputs imp-st m)
+    :in-theory
+    (disable replay-input-count-consistent-for-proc-p
+             good-state-p
+             good-cut-meta-p
+             cut-meta-imp-consistent-p
+             recovery-free-state-p
+             cl-checkpoint-body-input-p
+             legal-inputp
+             process-cut-step
+             system-step))))
+
+;; state-level predicate is proved to be preserved over inputs
+
+
+
+
+;; Okay, we want now to prove that, if I have inputs who are all
+;; for pid i, sender j, and len (msg in channel j to i) is equal
+;; to length of input. Then, that entire inputs sequence is legal
+;; for that process.
+
+
+;; Every input is a receive at I from J.
+(defun receive-inputs-for-channel-p (inputs i j)
+  (if (endp inputs)
+      t
+    (let ((input (first inputs)))
+      (and (equal (ttype input) :receive)
+           (equal (pid input) i)
+           (equal (sender input) j)
+           (receive-inputs-for-channel-p (rest inputs) i j)))))
+
+;; Check each replay input in the spec state where it executes.
+(defun legal-spec-replay-input-sequencep (spec-st inputs)
+  (declare (xargs :measure (acl2-count inputs)))
+  (if (endp inputs)
+      t
+    (and (legal-inputp spec-st (first inputs))
+         (legal-spec-replay-input-sequencep
+          (spec-step spec-st (first inputs))
+          (rest inputs)))))
+
+(defthm receive-inputs-for-channel-legal-when-enough-messages
+  (implies
+   (and (receive-inputs-for-channel-p inputs i j)
+        (memberp i (proc-ids spec-st))
+        (memberp j (proc-ids spec-st))
+        (memberp j (nbrs-from (g i (procs spec-st))))
+        (<= (len inputs)
+            (len (channel-state j i (channels spec-st)))))
+   (legal-spec-replay-input-sequencep spec-st inputs))
+  :hints
+  (("Goal"
+    :induct (legal-spec-replay-input-sequencep spec-st inputs))))
+
+
+(defthm receive-inputs-for-channel-legal-when-counts-equal
+  (implies
+   (and (receive-inputs-for-channel-p inputs i j)
+        (memberp i (proc-ids spec-st))
+        (memberp j (proc-ids spec-st))
+        (memberp j (nbrs-from (g i (procs spec-st))))
+        (equal (len (channel-state j i (channels spec-st)))
+               (len inputs)))
+   (legal-spec-replay-input-sequencep spec-st inputs))
+  :hints
+  (("Goal"
+    :use ((:instance
+           receive-inputs-for-channel-legal-when-enough-messages))
+    :in-theory
+    (disable receive-inputs-for-channel-legal-when-enough-messages
+             receive-inputs-for-channel-p
+             legal-spec-replay-input-sequencep))))
+
+
+;; WE will now prove that, if len of inputs and msgs in channel is equal
+;; then after running spec on them, the channel will become empty.
+;; We will use two hypothesis from the good-spec-state for the spec
+;; channel. good-normal-msg-list-p and true-listp
+
+
+
+(defthm spec-channel-of-matching-receive
+  (let* ((i    (pid input))
+         (j    (sender input))
+         (msgs (g j (g i (channels spec-st)))))
+    (implies
+     (and (equal (ttype input) :receive)
+          (consp msgs)
+          (good-normal-msg-list-p msgs))
+     (equal
+      (g j (g i (channels (spec-step spec-st input))))
+      (cdr msgs)))))
+
+
+(defthm spec-channel-after-receive-is-cdr
+  (let* ((i    (g :pid input))
+         (j    (g :sender input))
+         (msgs (g j (g i (g :channels spec-st)))))
+    (implies
+     (and (equal (g :ttype input) :receive)
+          (good-normal-msg-list-p msgs)
+          (true-listp msgs))
+     (equal
+      (g j (g i (g :channels (spec-step spec-st input))))
+      (cdr msgs))))
+  :hints
+  (("Goal"
+    :cases ((consp (g (g :sender input)
+                      (g (g :pid input)
+                         (g :channels spec-st))))))))
+
+
+
+(defthm spec-channel-empty-after-exact-replay
+  (let ((msgs (g j (g i (channels spec-st)))))
+    (implies
+     (and (receive-inputs-for-channel-p inputs i j)
+          (good-normal-msg-list-p msgs)
+          (true-listp msgs)
+          (equal (len inputs) (len msgs)))
+     (equal
+      (g j (g i (channels (run-spec spec-st inputs))))
+      nil)))
+  :hints
+  (("Goal"
+    :induct (run-spec spec-st inputs)
+    :in-theory (disable spec-step))))
+
+
+;; I guess we also need to prove that, the after-cut-receive (i,j)
+;; collected by the meta data satsifies our predicate
+;; receive-inputs-for-channel-p
+;; Ah, I guess we have to prove that invariant for one step
+;; then, for multi step.
+
+(defthm receive-inputs-for-channel-p-of-append-one
+  (implies
+   (and (receive-inputs-for-channel-p old i j)
+        (equal (ttype input) :receive)
+        (equal (pid input) i)
+        (equal (sender input) j))
+   (receive-inputs-for-channel-p
+    (append old (list input)) i j))
+  :hints
+  (("Goal" :induct (receive-inputs-for-channel-p old i j))))
+
+
+(defthm receive-inputs-for-channel-p-of-snoc
+  (implies
+   (and (receive-inputs-for-channel-p xs i j)
+        (equal (g :ttype input) :receive)
+        (equal (g :pid input) i)
+        (equal (g :sender input) j))
+   (receive-inputs-for-channel-p (snoc xs input) i j))
+  :hints
+  (("Goal"
+    :induct (receive-inputs-for-channel-p xs i j))))
+
+(defthm receive-inputs-for-channel-p-of-sender-row-update
+  (implies
+   (and (receive-inputs-for-channel-p (g j row) i j)
+        (equal (g :ttype input) :receive)
+        (equal (g :pid input) i))
+   (receive-inputs-for-channel-p
+    (g j (s (g :sender input)
+            (snoc (g (g :sender input) row) input)
+            row))
+    i j))
+  :hints
+  (("Goal"
+    :cases ((equal j (g :sender input)))
+    :in-theory (disable receive-inputs-for-channel-p snoc))))
+
+(defthm receive-inputs-for-channel-p-of-process-cut-step
+  (implies
+   (receive-inputs-for-channel-p
+    (cm-after-cut-receives-get m i j) i j)
+   (receive-inputs-for-channel-p
+    (cm-after-cut-receives-get
+     (process-cut-step input st m) i j)
+    i j))
+  :hints
+  (("Goal"
+    :cases ((equal i (pid input))
+            (equal j (sender input)))
+    :in-theory (disable receive-inputs-for-channel-p))))
+
+
+(defthm receive-inputs-for-channel-p-of-process-cut-segment
+  (implies
+   (receive-inputs-for-channel-p
+    (cm-after-cut-receives-get m i j) i j)
+   (receive-inputs-for-channel-p
+    (cm-after-cut-receives-get
+     (process-cut-segment inputs st m) i j)
+    i j))
+  :hints
+  (("Goal"
+    :induct (process-cut-segment inputs st m)
+    :in-theory (disable process-cut-step
+                        system-step
+                        cm-after-cut-receives-get
+                        receive-inputs-for-channel-p))))
