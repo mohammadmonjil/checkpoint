@@ -1620,11 +1620,8 @@
     (memberp i (proc-ids imp-st))
     (memberp j (proc-ids imp-st))
 
-    ;; Non-first recovery means receiver i is already not normal.
-    (not
-     (equal
-      (proc-status (g i (procs imp-st)))
-      :normal))
+    ;; The non-first handler runs while the receiver is recovering.
+    (equal (proc-status (g i (procs imp-st))) :recovering)
 
     ;; The implementation receive consumes a recovery message.
     (consp

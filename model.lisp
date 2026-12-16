@@ -563,9 +563,11 @@
   (let* ((procs       (procs st))
          (p           (g i procs))
          (proc-status (proc-status p)))
-    (if (equal proc-status :normal)
+    ;; A crashed process also joins the wave on its first recovery message.
+    (if (or (equal proc-status :normal)
+            (equal proc-status :crashed))
         (handle-first-recovery-msg st i j msg)
-	(handle-non-first-recovery-msg st i j msg))))
+      (handle-non-first-recovery-msg st i j msg))))
 
 ;; ------------------------------------------------------------
 ;; Normal-message processing and snapshot recording
@@ -988,6 +990,51 @@
 
 
 
+;; Check every queued message on the channels between modeled processes.
+(defun no-recovery-msgs-in-channel-p (channel)
+  (if (endp channel)
+      t
+    (and (not (equal (msg-type (first channel)) :recovery))
+         (no-recovery-msgs-in-channel-p (rest channel)))))
+
+(defun no-recovery-msgs-for-dsts-p (src dsts channels)
+  (if (endp dsts)
+      t
+    (and (no-recovery-msgs-in-channel-p
+          (channel-state src (first dsts) channels))
+         (no-recovery-msgs-for-dsts-p src (rest dsts) channels))))
+
+(defun no-recovery-msgs-in-channels-p (srcs dsts channels)
+  (if (endp srcs)
+      t
+    (and (no-recovery-msgs-for-dsts-p (first srcs) dsts channels)
+         (no-recovery-msgs-in-channels-p (rest srcs) dsts channels))))
+
+;; A checkpoint marker may still be in transit even when no stored
+;; snapshot is :checkpointing. Check the entire FIFO for every SID.
+(defun no-checkpoint-markers-in-channel-p (msgs)
+  (if (endp msgs)
+      t
+    (and (not (equal (msg-type (first msgs)) :marker))
+         (no-checkpoint-markers-in-channel-p (rest msgs)))))
+
+(defun no-checkpoint-markers-for-dsts-p (src dsts channels)
+  (if (endp dsts)
+      t
+    (and (no-checkpoint-markers-in-channel-p
+          (channel-state src (first dsts) channels))
+         (no-checkpoint-markers-for-dsts-p src (rest dsts) channels))))
+
+(defun no-checkpoint-markers-in-channels-p (srcs dsts channels)
+  (if (endp srcs)
+      t
+    (and (no-checkpoint-markers-for-dsts-p (first srcs) dsts channels)
+         (no-checkpoint-markers-in-channels-p (rest srcs) dsts channels))))
+
+(defun no-queued-checkpoint-markers-p (st)
+  (no-checkpoint-markers-in-channels-p
+   (proc-ids st) (proc-ids st) (channels st)))
+
 (defun legal-inputp (st input)
   (let* ((tp       (ttype input))
          (i        (pid input))
@@ -1021,14 +1068,17 @@
          i
          channels))))
 
-     ;; A checkpoint can start during normal execution or during another
-     ;; checkpoint, but not while any process is recovering.
+     ;; Checkpoints may overlap each other. A new checkpoint must wait
+     ;; until every process has left recovery and all recovery messages
+     ;; have been consumed, including those behind normal messages.
      ((equal tp :start-checkpoint)
       (and
        (memberp i ids)
 
        (not
-        (any-process-recovering-p st))))
+        (any-process-recovering-p st))
+
+       (no-recovery-msgs-in-channels-p ids ids channels)))
 
      ;; A crash is illegal during checkpointing or recovery.
      ((equal tp :crash)
@@ -1041,7 +1091,8 @@
        (not
         (any-snapshot-checkpointing-p st))))
 
-     ;; A recovery is illegal during checkpointing or recovery.
+     ;; Wait for both checkpoint activity and all in-flight checkpoint
+     ;; and recovery markers to clear. Normal messages may remain queued.
      ((equal tp :recover)
       (and
        (memberp i ids)
@@ -1051,6 +1102,10 @@
 
        (not
         (any-snapshot-checkpointing-p st))
+
+       (no-queued-checkpoint-markers-p st)
+
+       (no-recovery-msgs-in-channels-p ids ids channels)
 
        (all-procs-have-snapshot-id-p
         (car
@@ -1063,6 +1118,12 @@
      (t nil))))
 
 
+
+(defthm legal-recover-input-has-no-queued-recovery-markers
+  (implies (and (equal (ttype input) :recover)
+                (legal-inputp st input))
+           (no-recovery-msgs-in-channels-p
+            (proc-ids st) (proc-ids st) (channels st))))
 
 (defun legal-input-sequencep (st inputs)
   (declare (xargs :measure (acl2-count inputs)))

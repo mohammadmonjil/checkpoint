@@ -3428,36 +3428,14 @@
         imp-st-next
         before-st-next))))
   :hints (
-	  ("Subgoal 2.36"
-	   :use
-	   ((:instance
-	     memberp-and-not-memberp-remove1-equal-implies-equal
-	     (x incoming-nbr)
-	     (y (g :sender input))
-	     (xs
-	      (g (g :pid input)
-		 (g :waiting-marker-from m-cur))))))
-
-	   ("Subgoal 2.31"
-	   :use
-	   ((:instance
-	     memberp-and-not-memberp-remove1-equal-implies-equal
-	     (x incoming-nbr)
-	     (y (g :sender input))
-	     (xs
-	      (g (g :pid input)
-		 (g :waiting-marker-from m-cur))))))
-	   ("Subgoal 2.27"
-	   :use
-	   ((:instance
-	     memberp-and-not-memberp-remove1-equal-implies-equal
-	     (x incoming-nbr)
-	     (y (g :sender input))
-	     (xs
-	      (g (g :pid input)
-		 (g :waiting-marker-from m-cur))))))
-
-	  ("Goal"
+          ("Goal"
+           ;; A channel can close on this receive only if its sender
+           ;; is the one removed from the target snapshot's waiting row.
+           :use ((:instance
+                  memberp-and-not-memberp-remove1-equal-implies-equal
+                  (x incoming-nbr)
+                  (y (sender input))
+                  (xs (g (pid input) (cm-waiting-marker-from m-cur)))))
 	   :do-not-induct t
 	   :cases ((not (equal i (pid input))))
 	   :in-theory

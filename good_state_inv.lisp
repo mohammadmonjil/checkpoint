@@ -193,6 +193,8 @@
      (subset nbrs-out ids)
 
      (good-proc-status-p (proc-status p))
+     (implies (not (equal (proc-status p) :recovering))
+              (equal (waiting-recovery-from p) nil))
      (natp (counter p))
      (true-listp (waiting-recovery-from p))
      (subset (waiting-recovery-from p) nbrs-in)
@@ -1323,8 +1325,8 @@
 
 
 ;start support: crash-process-update-preservation
-;; A crash changes only :proc-status.  Since :crashed is an allowed status and
-;; snapshot data is untouched, the updated process remains good.
+;; A legal crash changes only the status of a process outside recovery.
+;; Its waiting list is already empty and remains empty after the crash.
 
 (defthm good-snapshots-p-of-set-proc-status-crashed
   (implies (good-snapshots-p snapshot-ids
@@ -1337,13 +1339,15 @@
                              ids)))
 
 (defthm good-proc-p-of-set-proc-status-crashed
-  (implies (good-proc-p p ids)
+  (implies (and (good-proc-p p ids)
+                (not (equal (proc-status p) :recovering)))
            (good-proc-p (s :proc-status :crashed p)
                         ids)))
 
 (defthm good-proc-p-of-crashed-g-when-good-procs-p
   (implies (and (good-procs-p ids procs all-ids)
-                (memberp i ids))
+                (memberp i ids)
+                (not (equal (proc-status (g i procs)) :recovering)))
            (good-proc-p (s :proc-status
                            :crashed
                            (g i procs))
@@ -1363,7 +1367,8 @@
                 (uniquep ids)
                 (true-listp all-ids)
                 (uniquep all-ids)
-                (good-procs-p ids procs all-ids))
+                (good-procs-p ids procs all-ids)
+                (not (any-proc-recovering-p ids procs)))
            (good-procs-p ids
                          (s i
                             (s :proc-status
@@ -7565,11 +7570,6 @@
 
     (equal (msg-type msg) :recovery)
 
-    (equal
-     (proc-status
-      (g i (procs st)))
-     :normal)
-
     (memberp
      (sid msg)
      (snapshot-ids
@@ -7680,10 +7680,8 @@
   :hints
   (("Goal"
     :cases
-    ((equal
-      (proc-status
-       (g i (procs st)))
-      :normal))
+    ((or (equal (proc-status (g i (procs st))) :normal)
+         (equal (proc-status (g i (procs st))) :crashed)))
 
     :use
     ((:instance
@@ -8091,7 +8089,8 @@
   (implies
    (and
     (good-state-p st)
-    (memberp i (proc-ids st)))
+    (memberp i (proc-ids st))
+    (not (any-process-recovering-p st)))
 
    (good-state-p
     (step-crash st i)))

@@ -1034,6 +1034,13 @@
 ;; INPUT-J is legal before moving it to the left of INPUT-I.
 ;; ------------------------------------------------------------
 
+;; A recovery-free state satisfies the queue premise of checkpoint-start
+;; legality when the start is moved before another checkpoint-body step.
+(local-defthm recovery-free-state-p-implies-no-queued-recovery-markers
+  (implies (recovery-free-state-p st)
+           (no-recovery-msgs-in-channels-p
+            (proc-ids st) (proc-ids st) (channels st))))
+
 (defthm post-pre-input-j-legal-before-input-i
   (let*
       ((m-after-i
@@ -1254,6 +1261,21 @@
 ;; ------------------------------------------------------------
 ;; SWAPPED-ORDER LEGALITY OF INPUT-I
 ;; ------------------------------------------------------------
+
+;; Checkpoint-start legality also requires the recovery queues to be empty.
+;; Recovery freedom supplies that condition after a legal checkpoint-body step.
+(local-defthm no-queued-recovery-markers-after-checkpoint-body-step
+  (implies (and (recovery-free-state-p st)
+                (good-state-p st)
+                (legal-inputp st input)
+                (cl-checkpoint-body-input-p input))
+           (no-recovery-msgs-in-channels-p
+            (proc-ids st) (proc-ids st) (channels (system-step st input))))
+  :hints (("Goal"
+           :use (recovery-free-state-p-preserved-by-checkpoint-body-step)
+           :in-theory (disable recovery-free-state-p-preserved-by-checkpoint-body-step
+                               good-state-p legal-inputp system-step
+                               no-recovery-msgs-in-channels-p))))
 
 (defthm post-pre-input-i-legal-after-input-j
   (implies

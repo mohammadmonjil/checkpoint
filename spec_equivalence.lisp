@@ -42,6 +42,9 @@
 ;; legal w.r.t. starting imp-st and they contain only checkpoint-body-inputs
 
 
+
+;;---------------------------------------------------------------------------;;
+
 ;; But before that, I would like to prove another thing. In our snapshot
 ;; correspondence theorems we proved them for checkpoint-start-end-segement-p
 ;; which itself is defined with scan-unti-checkpoint-done function. But
@@ -766,6 +769,16 @@
 
 ;; Combining, we will prove,
 ;; 
+;; We have imp-st, spec-st who are imp-spec-equivalenct
+;;             input-seg is complete checkpoint segment
+;;         
+;;                  run( imp-st, input-seg)
+;;                       |
+;;                       | spec-channel-snapshot-correspondence
+;;                       |
+;;                  run-spec (spec-st , convert-to-spec(before-cut))
+;;
+;;
 
 (defthm nbrs-from-of-g-of-run-imp
   (equal
@@ -855,6 +868,9 @@
 
 ;; we have our main correspondence theorem defined for a
 ;; checkpoint start- end segment
+
+
+;;--------------------Top Level Thm-----------------------------------
 
 (defthm checkpoint-indexed-scan-spec-channel-snapshot-correspondence
   (implies
@@ -969,6 +985,8 @@
      good-state-p-of-run-imp-with-before-cut-inputs-collected-by-scan
      all-processes-spec-channel-imp-snapshot-correspondence-from-equivalence))))
 
+;;-----------------------------------------------------------------------------;;
+
 
 
 
@@ -976,10 +994,12 @@
 ;; channel correspondence is done, we now need the local-state
 ;; correspondence. our exising local-state-snapshot-invariant-p
 ;; can be used directly. We dont need to define new predicates.
-
-
-
-
+;;
+;; The proof is similar,
+;; First we prove that,
+;;       If local-state-correspondence (imp-st, before-st)
+;;          imp-spec-equivalence (before-st, spec-st)
+;;       then, local-state-correspondence (imp-st, spec-st)
 
 
 (defthm local-state-equal-when-imp-spec-equivalent-p
@@ -1077,7 +1097,7 @@
 
 
 
-
+;; ----------------------- Top level Thm --------------------------------------
 
 
 (defthm checkpoint-indexed-scan-spec-local-snapshot-correspondence
@@ -1186,7 +1206,7 @@
      imp-spec-remains-equivalent-with-before-cut-inputs-collected-by-scan))))
 
 
-
+;; ---------------------------------------------------------------------------
 
 
 
@@ -1198,27 +1218,32 @@
 
 ;; So at this point, we have,
 ;; the recorded local state and channel messages in implementation
-;; state at the end of checkpoint completion, matches the local-state
-;; and channel content , if the spec-st is run only with the before-cut
-;; inputs (converted to spec inputs).
+;; state's snapshot entry at the end of checkpoint completion, matches
+;; the local state and channel content , if the spec-st is run only with the
+;; before-cut inputs (converted to spec inputs ofcourse).
 ;;
 
-;; After checkpoint completes, the snapshots will remain unchanged,
+;; After checkpoint completes, the snapshots will remain unchanged
+;; in the implementation. 
 ;; so correspondence with spec-st will continue.
 
 ;; First, we have proved that, completed snapshot remains unchanged
-;; in implementation. We load that book.
+;; in implementation. We proved that ina separate book, We load that book.
 
 (include-book "completed_snap_inv")
 
-;; so, correspondence from oneprocess to all process will lifted
-;; We also defined a new predicate that says a particular SID has
-;; been completed. We prove that, if snapshot correspondence if
+;; The predicate all-procs-have-completed-snapshot-p (sid ids procs)
+;; recognizes if a snapshot of id SID has been completed by all
+;; processes in the state.
+;; In the loaded book, we proved that once this predicate is true
+;; it remain true throughout any legal execution (as snapshot entries
+;; are not touched once completed).
+;; Now, with this we can prove that, if snapshot correspondence if
 ;; true of imp-st and spec-st, while snapshot is completed for that
 ;; sid, then snapshot correspondence will preserved with the spec-st
-;; and imp-st updated by a legal input sequence.
-;; completed-snapshot-p is a predicate introduced in completed_snap_inv
-;; book. We will prove that at checkpoint completion this predicate
+;; frozen and imp-st updated by an arbitray legal input sequence.
+
+;; First,  we will prove that at checkpoint completion this predicate
 ;; is true.
 
 (local
@@ -1330,7 +1355,7 @@
 
 
 
-
+;;--------------------- Top Thm --------------------------------
 
 (defthm completed-snapshot-p-at-checkpoint-end
   (implies
@@ -1364,7 +1389,7 @@
 ;; completes.
 
 ;; Now, if that is true, then local correspondence remains true
-;; if the imp is run
+;; if the imp is run with any legal inputs
 
 (defthm one-process-local-snapshot-correspondence-preserved-by-run-imp
   (implies
@@ -1437,6 +1462,7 @@
 
 ;; Same theorem, lifted for state level predicate
 
+;;-----------------------Top Level Thm-----------------------------------
 (defthm all-processes-local-snapshot-correspondence-preserved-by-run-imp
   (implies
    (and
@@ -1470,6 +1496,7 @@
      processes-local-snapshot-correspondence-preserved-by-run-imp
      run-imp)
     :do-not-induct t)))
+;;--------------------------------------------------------------------
 
 
 ;; local-state correspondence is done, now channel correspondence
@@ -1672,6 +1699,7 @@
 
 ;; both theorems combined together for the state level predicates
 
+;; ---------------------------------Top Level THm--------------------------
 (defthm completed-checkpoint-spec-snapshot-correspondence-preserved-by-run-imp
   (implies
    (and
@@ -1718,7 +1746,7 @@
      legal-input-sequencep
      run-imp)
     :do-not-induct t)))
-
+;; ----------------------------------------------------------------
 
 
 ;; Okay, we have proved correspondence is preserved with spec-st
@@ -2146,6 +2174,21 @@
 ;; a predicate under which a new input causes a process to take
 ;; a recovery branch for a particular snapshot ID.
 
+;; (defun starts-recovery-replay-for-sid-p (imp-st input sid)
+;;   (let* ((i (pid input))
+;;          (p (g i (procs imp-st))))
+;;     (case (ttype input)
+;;       (:recover
+;;        (equal (car (snapshot-ids p)) sid))
+;;       (:receive
+;;        (let ((msg (get-msg-from-channel
+;;                    (sender input) i (channels imp-st))))
+;;          (and (equal (proc-status p) :normal)
+;;               (equal (msg-type msg) :recovery)
+;;               (equal (g :sid msg) sid))))
+;;       (otherwise nil))))
+
+
 (defun starts-recovery-replay-for-sid-p (imp-st input sid)
   (let* ((i (pid input))
          (p (g i (procs imp-st))))
@@ -2155,7 +2198,8 @@
       (:receive
        (let ((msg (get-msg-from-channel
                    (sender input) i (channels imp-st))))
-         (and (equal (proc-status p) :normal)
+         (and (or (equal (proc-status p) :normal)
+                  (equal (proc-status p) :crashed))
               (equal (msg-type msg) :recovery)
               (equal (g :sid msg) sid))))
       (otherwise nil))))
@@ -3632,3 +3676,4 @@ checkpoint-start-end-segment-meta-equals-process-cut-segment
 
 
 
+;; We now have necessary
