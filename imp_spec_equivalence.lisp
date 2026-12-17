@@ -34,49 +34,7 @@
 
 
 
-(defun make-nop-input (input)
-  (update input :ttype :nop))
 
-(defun convert-to-spec-compatible-input (input st)
-  ;; Convert any implementation-only input into a spec no-op.
-  ;; Keep:
-  ;;   :normal
-  ;;   :receive only when the consumed msg is :normal
-  ;; Convert to :nop:
-  ;;   :start-checkpoint, :recover, :crash
-  ;;   :receive when the consumed msg is :marker or :recovery
-  (cond
-   ((equal (ttype input) :normal)
-    input)
-
-   ((equal (ttype input) :receive)
-    (let ((msg (current-msg-for-receive input st)))
-      (if (equal (msg-type msg) :normal)
-          input
-        (make-nop-input input))))
-
-   (t
-    (make-nop-input input))))
-
-
-(defun convert-to-spec-compatible-input-sequence (st inputs)
-  ;; Convert each implementation input using the implementation
-  ;; state immediately before that input executes.
-  (declare
-   (xargs :measure (acl2-count inputs)))
-
-  (if (endp inputs)
-      nil
-
-    (let* ((input   (first inputs))
-           (st-next (system-step st input)))
-
-      (cons
-       (convert-to-spec-compatible-input input st)
-
-       (convert-to-spec-compatible-input-sequence
-        st-next
-        (rest inputs))))))
 
 
 ;start definitions: imp/spec equivalence predicates

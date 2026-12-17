@@ -1000,3 +1000,696 @@
         (run-spec spec-at-cut
                   (replay-inputs-from-cut-meta imp-next m))))
       nil))))
+
+
+;; We have proved necessary mechanism that will relate the local state of
+;; the spec with the local state of the implementation when it recovers.
+;; We also proved that, the spec's channel will be empty at the point
+;; when the local state matches with the implementation state.
+
+;; Next part is to prove that, spec's local state will continue matching
+;; if updated by the inputs collected by the recovery-meta and the implementation
+;; updated by legal input sequence.
+;; And, the spec's channel from being empty, will eventually become equal
+;; to normal-projection of the implementations channel.
+
+;; So, what happenes during a recovery?
+;; When a process receives recover input, or a recovery message for the
+;; first time, it updates it local state with the snapshot entry of the
+;; sid using replay-channel-snapshots function. It then starts looking
+;; for recovering msgs from all its incoming channel. It may perform normal
+;; computation on it's own, but it ignores msgs from each of its incoming
+;; channels until it receives recovery msg from that channel. The recovery
+;; meta also collects inputs only for the process that have recovered
+;; currently. As well as, receive inputs for msgs that are before the
+;; recovery msg are not collected.
+;; After getting recovery msg, subsequent messages from the
+;; incoming channels are used to update local state of the process.
+
+;; At this point, we will define two main invariants. One for local
+;; state and the other for channel contents between the spec
+;; and the implementation. Based on recovery status, the invariants
+;; have different conditions.
+
+;; We will prove that during recovery phase, these invariants
+;; are preserved. And at the point when recovery is completed,
+;; these invarinats will help use proving that the spec and
+;; the implemetaion state are equivalent. 
+
+
+;; Local-state invariant during recovery for process I.
+;;
+;; If I has started recovery, its current implementation local
+;; state agrees with its current specification local state.
+;;
+;; Otherwise, its specification local state remains equal to
+;; the local state obtained immediately after replay.
+;;
+;; SPEC-AFTER-REPLAY remains fixed throughout the recovery segment.
+
+(defun spec-imp-recovery-local-state-inv
+    (imp-cur spec-cur spec-after-replay i rm-meta)
+  (if (rm-recovery-started-p rm-meta i)
+      (equal (local-state (g i (procs spec-cur)))
+             (local-state (g i (procs imp-cur))))
+    (equal (local-state (g i (procs spec-cur)))
+           (local-state (g i (procs spec-after-replay))))))
+
+
+;; ------------------------------------------------------------
+;; Replay invariant for a single process during recovery.
+;; The following invariant co
+;;
+
+(defun spec-imp-recovery-replay-inv
+    (imp-cur spec-after-replay i rm-meta)
+  (let* ((sid   (rm-sid rm-meta))
+         (p     (g i (procs imp-cur)))
+         (entry (snapshot-entry sid p)))
+
+    (implies
+     (not (rm-recovery-started-p rm-meta i))
+
+     (and
+      (completed-snapshot-p sid p)
+
+      (equal
+       (replay-channel-snapshots
+        (snapshot-local-snap-shot entry)
+        (snapshot-channel-snapshots entry)
+        (nbrs-from p))
+
+       (local-state
+        (g i (procs spec-after-replay))))))))
+
+
+
+
+;; Return the suffix of the implementation channel following
+;; the recovery marker for TARGET-SID.
+;;
+;; Messages preceding the target recovery marker belong to
+;; the computation that is discarded during recovery.
+;;
+;; The recovery marker itself is also excluded.
+
+(defun msgs-after-target-recovery-marker
+    (target-sid msgs)
+  (if (endp msgs)
+      nil
+    (let ((msg (first msgs)))
+      (if (and (equal (msg-type msg) :recovery)
+               (equal (sid msg) target-sid))
+          (rest msgs)
+        (msgs-after-target-recovery-marker
+         target-sid (rest msgs))))))
+
+
+
+;; ------------------------------------------------------------
+;; Channel correspondence during recovery for channel J -> I.
+;;
+;; Case 1.
+;; J has not started recovery.
+;; No surviving computation of J has been executed in the
+;; specification. Hence the specification channel is empty.
+;;
+;; Case 2.
+;; J has started recovery, but I has not yet received its
+;; recovery marker.
+;; The specification channel contains exactly the normal
+;; messages following the target recovery marker.
+;;
+;; Case 3.
+;; J has started recovery and I has already received its
+;; recovery marker.
+;; The specification channel agrees with the normal-message
+;; projection of the entire implementation channel.
+;; ------------------------------------------------------------
+
+(defun spec-imp-recovery-one-channel-inv
+    (spec-cur imp-cur rm-meta i j)
+  (let* ((sid       (rm-sid rm-meta))
+         (imp-msgs
+          (channel-state j i (channels imp-cur)))
+         (spec-msgs
+          (channel-state j i (channels spec-cur))))
+
+    (cond
+
+     ;; Sender has not started recovery.
+     ((not (rm-recovery-started-p rm-meta j))
+      (equal spec-msgs nil))
+
+     ;; Sender has started recovery, but its recovery
+     ;; marker has yet to be consumed by the receiver.
+     ((recovery-marker-expected-p j i rm-meta)
+      (equal
+       spec-msgs
+       (project-channel-msgs-to-spec
+        (msgs-after-target-recovery-marker
+         sid imp-msgs))))
+
+     ;; The channel is closed.
+     (t
+      (equal
+       spec-msgs
+       (project-channel-msgs-to-spec imp-msgs))))))
+
+
+
+;; ------------------------------------------------------------
+;; Recovery channel correspondence for all incoming channels
+;; of process I.
+;;
+;; For every incoming neighbor J of I, the specification
+;; channel J -> I agrees with the surviving portion of the
+;; corresponding implementation channel.
+;;
+;; The surviving portion depends on the recovery status of
+;; the sender and whether its recovery marker has already
+;; been received by I.
+;; ------------------------------------------------------------
+
+(defun spec-imp-recovery-incoming-channels-inv
+    (spec-cur imp-cur rm-meta i nbrs-from)
+  (if (endp nbrs-from)
+      t
+    (and
+     (spec-imp-recovery-one-channel-inv
+      spec-cur imp-cur rm-meta i (first nbrs-from))
+
+     (spec-imp-recovery-incoming-channels-inv
+      spec-cur imp-cur rm-meta i (rest nbrs-from)))))
+
+
+;; ------------------------------------------------------------
+;; One-step preservation of the recovery local-state invariant.
+;;
+;; SPEC-AFTER-REPLAY remains fixed throughout the recovery
+;; segment.
+;;
+;; SPEC-CUR is obtained by executing the inputs collected
+;; in the current recovery metadata.
+;;
+;; Assuming the replay invariant, local-state invariant,
+;; and incoming channel invariant hold for process I, we
+;; show that the local-state invariant continues to hold
+;; after executing one legal implementation input and
+;; updating the recovery metadata.
+;; ------------------------------------------------------------
+
+(defthm spec-imp-recovery-local-state-inv-preserved-by-one-step
+  (let* ((p     (g i (procs imp-cur)))
+         (nbrs  (nbrs-from p))
+
+         (spec-cur
+          (run-spec spec-after-replay
+                    (rm-inputs-during-recovery rm-meta))))
+
+    (implies
+     (and
+      ;; State and recovery metadata invariants.
+      (good-spec-state-p spec-after-replay)
+      (good-state-p imp-cur)
+      (good-recovery-meta rm-meta)
+      (recovery-meta-imp-consistent-p rm-meta imp-cur)
+      (recovery-channel-consistent-p rm-meta imp-cur)
+
+      ;; Process membership and input legality.
+      (memberp i (proc-ids imp-cur))
+      (legal-inputp imp-cur input)
+      (not (recover-input-p input))
+      (not (recovery-done-p rm-meta))
+
+      ;; Replay correspondence.
+      (spec-imp-recovery-replay-inv
+       imp-cur spec-after-replay i rm-meta)
+
+      ;; Local-state correspondence.
+      (spec-imp-recovery-local-state-inv
+       imp-cur spec-cur spec-after-replay i rm-meta)
+
+      ;; Incoming channel correspondence.
+      (spec-imp-recovery-incoming-channels-inv
+       spec-cur imp-cur rm-meta i nbrs))
+
+     (let* ((imp-next
+             (system-step imp-cur input))
+
+            (rm-next
+             (process-recovery-step input imp-cur rm-meta))
+
+            (spec-next
+             (run-spec spec-after-replay
+                       (rm-inputs-during-recovery rm-next))))
+
+       (spec-imp-recovery-local-state-inv
+        imp-next spec-next spec-after-replay i rm-next)))))
+
+
+
+
+;; ------------------------------------------------------------
+;; One-step preservation of the recovery channel invariant
+;; for a single channel J -> I.
+;;
+;; SPEC-AFTER-REPLAY remains fixed throughout recovery.
+;;
+;; SPEC-CUR is obtained by executing the inputs collected
+;; in the current recovery metadata.
+;;
+;; The local-state invariant for sender J ensures that,
+;; after J starts recovery, a normal computation at J
+;; generates identical messages in both executions.
+;;
+;; Recovery channel consistency ensures that the recovery
+;; marker is present exactly when expected.
+;;
+;; We show that channel correspondence is preserved after
+;; executing one legal implementation input and updating
+;; the recovery metadata.
+;; ------------------------------------------------------------
+
+(defthm spec-imp-recovery-one-channel-inv-preserved-by-one-step
+  (let* ((spec-cur
+          (run-spec spec-after-replay
+                    (rm-inputs-during-recovery rm-meta))))
+
+    (implies
+     (and
+      ;; State and recovery metadata invariants.
+      (good-spec-state-p spec-after-replay)
+      (good-state-p imp-cur)
+      (good-recovery-meta rm-meta)
+      (recovery-meta-imp-consistent-p rm-meta imp-cur)
+      (recovery-channel-consistent-p rm-meta imp-cur)
+
+      ;; J -> I is an incoming channel of process I.
+      (memberp i (proc-ids imp-cur))
+      (memberp j (nbrs-from (g i (procs imp-cur))))
+
+      ;; Input legality.
+      (legal-inputp imp-cur input)
+      (not (recover-input-p input))
+      (not (recovery-done-p rm-meta))
+      (no-queued-checkpoint-markers-p imp-cur)
+      ;; Outgoing neighbors of the sender agree.
+      (equal
+       (nbrs-to (g j (procs imp-cur)))
+       (nbrs-to (g j (procs spec-cur))))
+
+      ;; Local-state correspondence for the sender.
+      (spec-imp-recovery-local-state-inv
+       imp-cur spec-cur spec-after-replay j rm-meta)
+
+      ;; Current channel correspondence.
+      (spec-imp-recovery-one-channel-inv
+       spec-cur imp-cur rm-meta i j))
+
+     (let* ((imp-next
+             (system-step imp-cur input))
+
+            (rm-next
+             (process-recovery-step input imp-cur rm-meta))
+
+            (spec-next
+             (run-spec spec-after-replay
+                       (rm-inputs-during-recovery rm-next))))
+
+       (spec-imp-recovery-one-channel-inv
+        spec-next imp-next rm-next i j)))))
+
+
+
+
+
+;; Collect the assumptions required about each sender of
+;; an incoming channel to process i.
+
+(defun spec-imp-recovery-senders-inv
+    (imp-cur spec-cur spec-after-replay rm-meta nbrs)
+  (if (endp nbrs)
+      t
+    (let ((j (first nbrs)))
+      (and
+       (equal (nbrs-to (g j (procs imp-cur)))
+              (nbrs-to (g j (procs spec-cur))))
+
+       (spec-imp-recovery-local-state-inv
+        imp-cur spec-cur spec-after-replay j rm-meta)
+
+       (spec-imp-recovery-senders-inv
+        imp-cur spec-cur spec-after-replay rm-meta
+        (rest nbrs))))))
+
+
+;; The incoming neighbor list remains unchanged by system-step.
+;; Therefore, instantiate the auxiliary theorem with the complete
+;; incoming neighbor list of process i.
+
+(defthm spec-imp-recovery-incoming-channels-inv-preserved-by-one-step
+  (let* ((spec-cur
+          (run-spec spec-after-replay
+                    (rm-inputs-during-recovery rm-meta)))
+         (nbrs
+          (nbrs-from (g i (procs imp-cur)))))
+    (implies
+     (and
+      (good-spec-state-p spec-after-replay)
+      (good-state-p imp-cur)
+      (good-recovery-meta rm-meta)
+      (recovery-meta-imp-consistent-p rm-meta imp-cur)
+      (recovery-channel-consistent-p rm-meta imp-cur)
+
+      (memberp i (proc-ids imp-cur))
+
+      (legal-inputp imp-cur input)
+      (not (recover-input-p input))
+      (not (recovery-done-p rm-meta))
+      (no-queued-checkpoint-markers-p imp-cur)
+
+      (spec-imp-recovery-senders-inv
+       imp-cur spec-cur spec-after-replay rm-meta nbrs)
+
+      (spec-imp-recovery-incoming-channels-inv
+       spec-cur imp-cur rm-meta i nbrs))
+
+     (let* ((imp-next
+             (system-step imp-cur input))
+            (rm-next
+             (process-recovery-step input imp-cur rm-meta))
+            (spec-next
+             (run-spec spec-after-replay
+                       (rm-inputs-during-recovery rm-next)))
+            (nbrs-next
+             (nbrs-from (g i (procs imp-next)))))
+
+       (spec-imp-recovery-incoming-channels-inv
+        spec-next imp-next rm-next i nbrs-next)))))
+
+
+;; We define the state level predicates for the local state
+;; and the channel contents.
+
+;; Local-state correspondence holds for every process in IDS.
+
+(defun spec-imp-recovery-local-states-inv-aux
+    (imp-cur spec-cur spec-after-replay rm-meta ids)
+  (if (endp ids)
+      t
+    (and
+     (spec-imp-recovery-local-state-inv
+      imp-cur spec-cur spec-after-replay
+      (first ids) rm-meta)
+
+     (spec-imp-recovery-local-states-inv-aux
+      imp-cur spec-cur spec-after-replay rm-meta
+      (rest ids)))))
+
+
+(defun spec-imp-recovery-local-states-inv
+    (imp-cur spec-cur spec-after-replay rm-meta)
+  (spec-imp-recovery-local-states-inv-aux
+   imp-cur spec-cur spec-after-replay rm-meta
+   (proc-ids imp-cur)))
+
+
+;; For every process in IDS, all its incoming channels
+;; satisfy the recovery channel correspondence invariant.
+
+(defun spec-imp-recovery-channels-inv-aux
+    (spec-cur imp-cur rm-meta ids)
+  (if (endp ids)
+      t
+    (let* ((i    (first ids))
+           (nbrs (nbrs-from (g i (procs imp-cur)))))
+      (and
+       (spec-imp-recovery-incoming-channels-inv
+        spec-cur imp-cur rm-meta i nbrs)
+
+       (spec-imp-recovery-channels-inv-aux
+        spec-cur imp-cur rm-meta (rest ids))))))
+
+
+(defun spec-imp-recovery-channels-inv
+    (spec-cur imp-cur rm-meta)
+  (spec-imp-recovery-channels-inv-aux
+   spec-cur imp-cur rm-meta (proc-ids imp-cur)))
+
+
+
+;; Every process that has not started recovery retains
+;; a completed snapshot whose replay produces its local
+;; state in SPEC-AFTER-REPLAY.
+
+(defun spec-imp-recovery-replays-inv-aux
+    (imp-cur spec-after-replay rm-meta ids)
+  (if (endp ids)
+      t
+    (and
+     (spec-imp-recovery-replay-inv
+      imp-cur spec-after-replay (first ids) rm-meta)
+
+     (spec-imp-recovery-replays-inv-aux
+      imp-cur spec-after-replay rm-meta
+      (rest ids)))))
+
+
+(defun spec-imp-recovery-replays-inv
+    (imp-cur spec-after-replay rm-meta)
+  (spec-imp-recovery-replays-inv-aux
+   imp-cur spec-after-replay rm-meta
+   (proc-ids imp-cur)))
+
+
+;; Both systems must send normal computation messages
+;; to the same outgoing neighbors.
+
+(defun spec-imp-recovery-nbrs-to-agree-p
+    (imp-cur spec-cur ids)
+  (if (endp ids)
+      t
+    (let ((i (first ids)))
+      (and
+       (equal (nbrs-to (g i (procs imp-cur)))
+              (nbrs-to (g i (procs spec-cur))))
+
+       (spec-imp-recovery-nbrs-to-agree-p
+        imp-cur spec-cur (rest ids))))))
+
+
+
+
+
+;; One legal step during recovery preserves both local-state
+;; correspondence and channel correspondence for all processes.
+;;
+;; Both preservation arguments use the invariants of the
+;; same pre-state.
+
+(defthm spec-imp-recovery-local-and-channel-invs-preserved-by-one-step
+  (let* ((spec-cur
+          (run-spec spec-after-replay
+                    (rm-inputs-during-recovery rm-meta))))
+    (implies
+     (and
+      (good-spec-state-p spec-after-replay)
+      (good-state-p imp-cur)
+      (good-recovery-meta rm-meta)
+      (recovery-meta-imp-consistent-p rm-meta imp-cur)
+      (recovery-channel-consistent-p rm-meta imp-cur)
+      (no-queued-checkpoint-markers-p imp-cur)
+
+      (legal-inputp imp-cur input)
+      (not (recover-input-p input))
+      (not (recovery-done-p rm-meta))
+
+      (spec-imp-recovery-nbrs-to-agree-p
+       imp-cur spec-cur (proc-ids imp-cur))
+
+      (spec-imp-recovery-replays-inv
+       imp-cur spec-after-replay rm-meta)
+
+      (spec-imp-recovery-local-states-inv
+       imp-cur spec-cur spec-after-replay rm-meta)
+
+      (spec-imp-recovery-channels-inv
+       spec-cur imp-cur rm-meta))
+
+     (let* ((imp-next
+             (system-step imp-cur input))
+            (rm-next
+             (process-recovery-step input imp-cur rm-meta))
+            (spec-next
+             (run-spec spec-after-replay
+                       (rm-inputs-during-recovery rm-next))))
+
+       (and
+        (spec-imp-recovery-local-states-inv
+         imp-next spec-next spec-after-replay rm-next)
+
+        (spec-imp-recovery-channels-inv
+         spec-next imp-next rm-next))))))
+
+
+;; We have proved preservation of the local and the channel invariants
+;; for one step. With necessary assumptions. To lift this thm
+;; to an input segment, we also need to prove preservation of those
+;; assumptions.
+
+;; The two assumptions, spec-imp-recovery-nbrs-to-agree-p and
+;; spec-imp-recovery-replays-inv.
+
+(defthm spec-imp-recovery-replays-inv-preserved-by-one-step
+  (implies
+   (and
+    (good-state-p imp-cur)
+
+    (spec-imp-recovery-replays-inv
+     imp-cur spec-after-replay rm-meta))
+
+   (let* ((imp-next
+           (system-step imp-cur input))
+          (rm-next
+           (process-recovery-step input imp-cur rm-meta)))
+
+     (spec-imp-recovery-replays-inv
+      imp-next spec-after-replay rm-next))))
+
+
+;; Processing a recovery step may extend the sequence of
+;; inputs retained for specification execution.
+;;
+;; Both systems preserve their outgoing-neighbor topology,
+;; regardless of which inputs are retained.
+
+(defthm spec-imp-recovery-nbrs-to-agree-p-preserved-by-one-step
+  (let* ((spec-cur
+          (run-spec spec-after-replay
+                    (rm-inputs-during-recovery rm-meta))))
+
+    (implies
+     (spec-imp-recovery-nbrs-to-agree-p
+      imp-cur spec-cur (proc-ids imp-cur))
+
+     (let* ((imp-next
+             (system-step imp-cur input))
+            (rm-next
+             (process-recovery-step input imp-cur rm-meta))
+            (spec-next
+             (run-spec spec-after-replay
+                       (rm-inputs-during-recovery rm-next))))
+
+       (spec-imp-recovery-nbrs-to-agree-p
+        imp-next spec-next (proc-ids imp-next))))))
+
+
+;; We will now lift the invariants to input segments.
+;; We will need another assumption, that there is no
+;; checkpoint input during the input segment.
+
+
+;; INPUTS begins immediately after the initiating :recover. Both segment
+;; functions stop before another :recover or as soon as recovery is done.
+
+;; Only steps consumed by the recovery scan must avoid :start-checkpoint.
+;; There is no such restriction on the unused suffix of INPUTS.
+(defun no-checkpoint-start-in-recovery-segment-p (inputs imp-cur rm-meta)
+  (if (or (endp inputs)
+          (recover-input-p (first inputs))
+          (recovery-done-p rm-meta))
+      t
+    (and (not (equal (ttype (first inputs)) :start-checkpoint))
+         (no-checkpoint-start-in-recovery-segment-p
+          (rest inputs)
+          (system-step imp-cur (first inputs))
+          (process-recovery-step (first inputs) imp-cur rm-meta)))))
+
+
+;; Invariant preservation for an input segment.
+
+(defthm spec-imp-recovery-local-and-channel-invs-preserved-by-segment
+  (let* ((spec-cur (run-spec spec-after-replay
+                             (rm-inputs-during-recovery rm-meta)))
+         (imp-end  (run-recovery-segment inputs imp-cur rm-meta))
+         (rm-end   (process-recovery-segment inputs imp-cur rm-meta))
+         (spec-end (run-spec spec-after-replay
+                             (rm-inputs-during-recovery rm-end))))
+    (implies
+     (and (good-spec-state-p spec-after-replay)
+          (good-state-p imp-cur)
+          (good-recovery-meta rm-meta)
+          (recovery-meta-imp-consistent-p rm-meta imp-cur)
+          (recovery-channel-consistent-p rm-meta imp-cur)
+          (no-queued-checkpoint-markers-p imp-cur)
+          (legal-input-sequencep imp-cur inputs)
+          (no-checkpoint-start-in-recovery-segment-p inputs imp-cur rm-meta)
+          (spec-imp-recovery-nbrs-to-agree-p
+           imp-cur spec-cur (proc-ids imp-cur))
+          (spec-imp-recovery-replays-inv
+           imp-cur spec-after-replay rm-meta)
+          (spec-imp-recovery-local-states-inv
+           imp-cur spec-cur spec-after-replay rm-meta)
+          (spec-imp-recovery-channels-inv spec-cur imp-cur rm-meta))
+     (and (spec-imp-recovery-local-states-inv
+           imp-end spec-end spec-after-replay rm-end)
+          (spec-imp-recovery-channels-inv spec-end imp-end rm-end)))))
+
+
+;; Corollary
+;; Invariant is true at the point when recovery completes.
+
+(defthm spec-imp-recovery-local-and-channel-invs-at-recovery-completion
+  (let* ((spec-cur (run-spec spec-after-replay
+                             (rm-inputs-during-recovery rm-meta)))
+         (imp-end  (run-recovery-segment inputs imp-cur rm-meta))
+         (rm-end   (process-recovery-segment inputs imp-cur rm-meta))
+         (spec-end (run-spec spec-after-replay
+                             (rm-inputs-during-recovery rm-end))))
+    (implies
+     (and (good-spec-state-p spec-after-replay)
+          (good-state-p imp-cur)
+          (good-recovery-meta rm-meta)
+          (recovery-meta-imp-consistent-p rm-meta imp-cur)
+          (recovery-channel-consistent-p rm-meta imp-cur)
+          (no-queued-checkpoint-markers-p imp-cur)
+          (legal-input-sequencep imp-cur inputs)
+          (recovery-done-p rm-end)
+          (spec-imp-recovery-nbrs-to-agree-p
+           imp-cur spec-cur (proc-ids imp-cur))
+          (spec-imp-recovery-replays-inv
+           imp-cur spec-after-replay rm-meta)
+          (spec-imp-recovery-local-states-inv
+           imp-cur spec-cur spec-after-replay rm-meta)
+          (spec-imp-recovery-channels-inv spec-cur imp-cur rm-meta))
+     (and (spec-imp-recovery-local-states-inv
+           imp-end spec-end spec-after-replay rm-end)
+          (spec-imp-recovery-channels-inv spec-end imp-end rm-end)))))
+
+
+
+;; When recovery completes, and if the local and channel invariatns
+;; are true, we can derive that, at that point, the implementation
+;; and the specification becomes imp-spec-equivalent.
+
+
+  (defthm imp-spec-equivalent-p-at-recovery-completion
+    (let ((ids (proc-ids imp-cur))
+          (ps  (procs imp-cur))
+          (qs  (procs spec-cur)))
+      (implies
+       (and (good-state-p imp-cur)
+            (recovery-meta-imp-consistent-p rm-meta imp-cur)
+            (equal ids (proc-ids spec-cur))
+            (same-nbrs-from-p ids ps qs)
+            (same-nbrs-to-p ids ps qs)
+            (recovery-done-p rm-meta)
+            (spec-imp-recovery-local-states-inv
+             imp-cur spec-cur spec-after-replay rm-meta)
+            (spec-imp-recovery-channels-inv spec-cur imp-cur rm-meta))
+       (imp-spec-equivalent-p imp-cur spec-cur))))
+
+
+
+

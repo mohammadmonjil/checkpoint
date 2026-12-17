@@ -24,6 +24,49 @@
 (include-book "model")
 
 
+(defun make-nop-input (input)
+  (update input :ttype :nop))
+
+(defun convert-to-spec-compatible-input (input st)
+  ;; Convert any implementation-only input into a spec no-op.
+  ;; Keep:
+  ;;   :normal
+  ;;   :receive only when the consumed msg is :normal
+  ;; Convert to :nop:
+  ;;   :start-checkpoint, :recover, :crash
+  ;;   :receive when the consumed msg is :marker or :recovery
+  (cond
+   ((equal (ttype input) :normal)
+    input)
+
+   ((equal (ttype input) :receive)
+    (let ((msg (current-msg-for-receive input st)))
+      (if (equal (msg-type msg) :normal)
+          input
+        (make-nop-input input))))
+
+   (t
+    (make-nop-input input))))
+
+
+(defun convert-to-spec-compatible-input-sequence (st inputs)
+  ;; Convert each implementation input using the implementation
+  ;; state immediately before that input executes.
+  (declare
+   (xargs :measure (acl2-count inputs)))
+
+  (if (endp inputs)
+      nil
+
+    (let* ((input   (first inputs))
+           (st-next (system-step st input)))
+
+      (cons
+       (convert-to-spec-compatible-input input st)
+
+       (convert-to-spec-compatible-input-sequence
+        st-next
+        (rest inputs))))))
 
 ;; ------------------------------------------------------------------
 ;; High-level algorithm for compressed input generation
@@ -772,9 +815,12 @@
   ;;   1. inputs-before-cut
   ;;   2. replayed buffered inputs from cut-meta
   ;;   3. preserved inputs during recovery
-  (append (cm-before-cut-input-sequence cm-meta)
+  (let spec-before-inputs
+    (convert-to-spec-compatible-input-sequence st
+					       (cm-before-cut-input-sequence cm-meta))
+  (append spec-before-inputs
           (append (replay-inputs-from-cut-meta st cm-meta)
-                  (rm-inputs-during-recovery rm-meta))))
+                  (rm-inputs-during-recovery rm-meta)))))
 
 
 ;; ------------------------------------------------------------------
@@ -909,66 +955,66 @@
 
 
 
-;; (defun take-input-range-aux (inputs trace idx stop)
-;;   ;; INPUTS is assumed to be aligned with absolute index IDX.
-;;   ;; Collect spec-compatible inputs from absolute index IDX up to STOP-1.
-;;   (if (or (endp inputs)
-;;           (>= idx stop))
-;;       nil
-;;     (let* ((input (first inputs))
-;;            (st    (nth idx trace))
-;;            (input (spec-compatible-input input st)))
-;;       (cons input
-;;             (take-input-range-aux (rest inputs)
-;;                                   trace
-;;                                   (+ 1 idx)
-;;                                   stop)))))
+(defun take-input-range-aux (inputs trace idx stop)
+  ;; INPUTS is assumed to be aligned with absolute index IDX.
+  ;; Collect spec-compatible inputs from absolute index IDX up to STOP-1.
+  (if (or (endp inputs)
+          (>= idx stop))
+      nil
+    (let* ((input (first inputs))
+           (st    (nth idx trace))
+           (input (spec-compatible-input input st)))
+      (cons input
+            (take-input-range-aux (rest inputs)
+                                  trace
+                                  (+ 1 idx)
+                                  stop)))))
 
-;; (defun take-input-range (inputs trace start stop)
-;;   ;; Collect spec-compatible inputs from absolute index START up to STOP-1.
-;;   (take-input-range-aux (nthcdr start inputs)
-;;                         trace
-;;                         start
-;;                         stop))
+(defun take-input-range (inputs trace start stop)
+  ;; Collect spec-compatible inputs from absolute index START up to STOP-1.
+  (take-input-range-aux (nthcdr start inputs)
+                        trace
+                        start
+                        stop))
 
-;; (defun keep-last-segments-by-checkpoint-start (seg-records)
-;;   ;; Records are in recovery order. When a later retained snapshot was
-;;   ;; taken before this recovery finished, it restores a history preceding
-;;   ;; this rollback. Let the stitcher copy the original prefix to that
-;;   ;; snapshot. Nonoverlapping half-open intervals remain in order.
-;;   (if (endp seg-records)
-;;       nil
-;;     (let* ((seg (first seg-records))
-;;            (later (keep-last-segments-by-checkpoint-start (rest seg-records))))
-;;       (if (and (consp later)
-;;                (< (cis-checkpoint-start-index (first later))
-;;                   (cis-recovery-done-index seg)))
-;;           later
-;;         (cons seg later)))))
+(defun keep-last-segments-by-checkpoint-start (seg-records)
+  ;; Records are in recovery order. When a later retained snapshot was
+  ;; taken before this recovery finished, it restores a history preceding
+  ;; this rollback. Let the stitcher copy the original prefix to that
+  ;; snapshot. Nonoverlapping half-open intervals remain in order.
+  (if (endp seg-records)
+      nil
+    (let* ((seg (first seg-records))
+           (later (keep-last-segments-by-checkpoint-start (rest seg-records))))
+      (if (and (consp later)
+               (< (cis-checkpoint-start-index (first later))
+                  (cis-recovery-done-index seg)))
+          later
+        (cons seg later)))))
 
-;; (defun stitch-compressed-inputs (inputs trace compressed-seg-records idx)
-;;   ;; Build final transformed input list starting from absolute index IDX,
-;;   ;; moving left to right.
-;;   ;;
-;;   ;; Each retained segment record contributes:
-;;   ;;   - spec-compatible untouched inputs from IDX to checkpoint-start-1,
-;;   ;;   - then the compressed segment itself,
-;;   ;;   - then continue from recovery-done-index.
-;;   ;;
-;;   ;; recovery-done-index is treated as the first index after the region
-;;   ;; covered by that checkpoint/recovery segment.
-;;   (if (endp compressed-seg-records)
-;;       (take-input-range inputs trace idx (len inputs))
-;;     (let* ((seg-record     (first compressed-seg-records))
-;;            (cp-start       (cis-checkpoint-start-index seg-record))
-;;            (recovery-done  (cis-recovery-done-index seg-record))
-;;            (compressed-seg (cis-compressed-seg seg-record)))
-;;       (append (take-input-range inputs trace idx cp-start)
-;;               (append compressed-seg
-;;                       (stitch-compressed-inputs inputs
-;;                                                 trace
-;;                                                 (rest compressed-seg-records)
-;;                                                 recovery-done))))))
+(defun stitch-compressed-inputs (inputs trace compressed-seg-records idx)
+  ;; Build final transformed input list starting from absolute index IDX,
+  ;; moving left to right.
+  ;;
+  ;; Each retained segment record contributes:
+  ;;   - spec-compatible untouched inputs from IDX to checkpoint-start-1,
+  ;;   - then the compressed segment itself,
+  ;;   - then continue from recovery-done-index.
+  ;;
+  ;; recovery-done-index is treated as the first index after the region
+  ;; covered by that checkpoint/recovery segment.
+  (if (endp compressed-seg-records)
+      (take-input-range inputs trace idx (len inputs))
+    (let* ((seg-record     (first compressed-seg-records))
+           (cp-start       (cis-checkpoint-start-index seg-record))
+           (recovery-done  (cis-recovery-done-index seg-record))
+           (compressed-seg (cis-compressed-seg seg-record)))
+      (append (take-input-range inputs trace idx cp-start)
+              (append compressed-seg
+                      (stitch-compressed-inputs inputs
+                                                trace
+                                                (rest compressed-seg-records)
+                                                recovery-done))))))
 
 ;; (defun spec-input-generation (inputs)
 ;;   (let* ((st0                        (make-initial-state))
@@ -985,17 +1031,17 @@
 ;;                               0)))
 
 
-;; (defun spec-input-generation-from-state (st inputs)
-;;   (let* ((trace                      (run-imp-trace st inputs))
-;;          (cp-rc-sid-record-list      (collect-recovery-segments-from-trace
-;;                                       inputs trace))
-;;          (compressed-seg-records-raw (generate-compressed-input-segments
-;;                                       inputs trace cp-rc-sid-record-list))
-;;          (compressed-seg-records     (keep-last-segments-by-checkpoint-start
-;;                                       compressed-seg-records-raw)))
-;;     (stitch-compressed-inputs inputs
-;;                               trace
-;;                               compressed-seg-records
-;;                               0)))
+(defun spec-input-generation-from-state (st inputs)
+  (let* ((trace                      (run-imp-trace st inputs))
+         (cp-rc-sid-record-list      (collect-recovery-segments-from-trace
+                                      inputs trace))
+         (compressed-seg-records-raw (generate-compressed-input-segments
+                                      inputs trace cp-rc-sid-record-list))
+         (compressed-seg-records     (keep-last-segments-by-checkpoint-start
+                                      compressed-seg-records-raw)))
+    (stitch-compressed-inputs inputs
+                              trace
+                              compressed-seg-records
+                              0)))
 
 

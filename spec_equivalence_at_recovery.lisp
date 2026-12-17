@@ -572,7 +572,7 @@
     :do-not-induct t
     :cases ((equal i (pid input)))
     :use
-    ((:instance recovery-receive-aligned-when-channel-consistent
+    ((:instance recovery-receive-aligned-when-channel-accounting
 		(m rm-meta)
 		(st imp-cur)))
     :in-theory
@@ -612,7 +612,7 @@
      any-snapshot-checkpointing-p
      no-recovery-msgs-in-channels-p
 
-     recovery-receive-aligned-when-channel-consistent))))
+     recovery-receive-aligned-when-channel-accounting))))
 
 
 
@@ -2667,14 +2667,9 @@
 
 
 
-
-;; Append after the two state-level recovery invariants. Only the last
-;; theorem is exported. All conditions refer to the states at completion.
-;;
-;; The state-level predicates are assumed to iterate over (proc-ids imp-cur).
-;; Recovery consistency identifies the implementation processes covered
-;; by the metadata. Agreement with the spec on process IDs and neighbor
-;; lists can be established separately for the two runs.
+;; At recovery completion, the local-state and channel invariants
+;; establish equivalence when process IDs and neighbor lists agree.
+;; Only the final equivalence theorem is exported.
 
 (encapsulate ()
 
@@ -2719,57 +2714,43 @@
                         (x (car nbrs)) (xs (proc-ids imp-cur))
                         (ys (rm-recovery-started-procs rm-meta))))))))
 
-  ;; Generalize the two state predicates to the same list of process IDs.
-  ;; Read their defining calls so the names and argument order of their
-  ;; recursive helpers can differ between books.
+  ;; Induct over the remaining receivers in IDS. Keep the full set
+  ;; of process IDs available because an incoming sender may have
+  ;; already been removed from IDS by an earlier induction step.
   (local
-   (defun rc-on-ids (fn args wrld)
-     (declare (xargs :mode :program))
-     (subst-expr 'ids '(g ':proc-ids imp-cur)
-                 (sublis-var (pairlis$ (formals fn wrld) args)
-                             (getpropc fn 'unnormalized-body nil wrld)))))
-
-  ;; Traverse both tables together. With matching neighbor lists, the
-  ;; local invariant gives process equivalence and the channel invariant
-  ;; gives agreement on the normal messages in each incoming FIFO.
-  (local
-   (make-event
-    (let ((locals (rc-on-ids 'spec-imp-recovery-local-states-inv
-                            '(imp-cur spec-cur spec-after-replay rm-meta)
-                            (w state)))
-          (chans (rc-on-ids 'spec-imp-recovery-channels-inv
-                           '(spec-cur imp-cur rm-meta) (w state))))
-      `(defthm rc-completed-processes
-         (let ((ps (procs imp-cur))
-               (qs (procs spec-cur)))
-           (implies
-            (and (subset (proc-ids imp-cur) (rm-recovery-started-procs rm-meta))
-                 (subset ids (rm-recovery-started-procs rm-meta))
-                 (all-waiting-recovery-empty-p ids rm-meta)
-                 (all-nbrs-from-subset-p ids ps (proc-ids imp-cur))
-                 (same-nbrs-from-p ids ps qs)
-                 (same-nbrs-to-p ids ps qs)
-                 ,locals
-                 ,chans)
-            (and (procs-equivalent-p ids ps qs)
-                 (imp-spec-channels-equivalent-p-aux
-                  ids ps (channels imp-cur) (channels spec-cur)))))
-         :rule-classes nil
-         :hints
-         (("Goal"
-           :induct (len ids)
-           :backchain-limit-rw 0
-           :in-theory
-           (disable spec-imp-recovery-incoming-channels-inv
-                    incoming-channels-equivalent-for-proc-p
-                    all-nbrs-from-subset-p-when-good-procs-p
-                    good-procs-p good-state-p
-                    rc-subset-when-subsetp-equal
-                    memberp-when-subset memberp-when-memberp-and-subset))
-          ("Subgoal *1/1"
-           :use ((:instance rc-incoming-channels-at-completion
-                            (i (car ids))
-                            (nbrs (nbrs-from (g (car ids) (procs imp-cur))))))))))))
+   (defthm rc-completed-processes
+     (let ((ps (procs imp-cur))
+           (qs (procs spec-cur)))
+       (implies
+        (and (subset (proc-ids imp-cur) (rm-recovery-started-procs rm-meta))
+             (subset ids (rm-recovery-started-procs rm-meta))
+             (all-waiting-recovery-empty-p ids rm-meta)
+             (all-nbrs-from-subset-p ids ps (proc-ids imp-cur))
+             (same-nbrs-from-p ids ps qs)
+             (same-nbrs-to-p ids ps qs)
+             (spec-imp-recovery-local-states-inv-aux
+              imp-cur spec-cur spec-after-replay rm-meta ids)
+             (spec-imp-recovery-channels-inv-aux
+              spec-cur imp-cur rm-meta ids))
+        (and (procs-equivalent-p ids ps qs)
+             (imp-spec-channels-equivalent-p-aux
+              ids ps (channels imp-cur) (channels spec-cur)))))
+     :rule-classes nil
+     :hints
+     (("Goal"
+       :induct (len ids)
+       :backchain-limit-rw 0
+       :in-theory
+       (disable spec-imp-recovery-incoming-channels-inv
+                incoming-channels-equivalent-for-proc-p
+                all-nbrs-from-subset-p-when-good-procs-p
+                good-procs-p good-state-p
+                rc-subset-when-subsetp-equal
+                memberp-when-subset memberp-when-memberp-and-subset))
+      ("Subgoal *1/1"
+       :use ((:instance rc-incoming-channels-at-completion
+                        (i (car ids))
+                        (nbrs (nbrs-from (g (car ids) (procs imp-cur))))))))))
 
   ;; All incoming neighbors of a well-formed implementation are members
   ;; of its process list.
